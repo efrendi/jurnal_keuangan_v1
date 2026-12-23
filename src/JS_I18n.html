@@ -26,6 +26,8 @@ const JK_I18N = {
     kpi_expense: 'Pengeluaran Bulan Ini',
     kpi_net: 'Arus Kas Bersih',
     accounts_title: 'Saldo Dompet',
+    budget_gauge_title: 'Realisasi Budget Bulanan',
+    budget_settings_title: 'Atur Budget Bulanan',
     tx_add_title: 'Tambah Transaksi',
     tx_edit_title: 'Edit Transaksi',
     date: 'Tanggal',
@@ -92,6 +94,8 @@ const JK_I18N = {
     kpi_expense: 'Monthly Expense',
     kpi_net: 'Net Cashflow',
     accounts_title: 'Account Balances',
+    budget_gauge_title: 'Monthly Budget Progress',
+    budget_settings_title: 'Monthly Budget Targets',
     tx_add_title: 'Add Transaction',
     tx_edit_title: 'Edit Transaction',
     date: 'Date',
@@ -170,8 +174,31 @@ function toggleTheme_() {
   localStorage.setItem('jk_v1_theme', next);
 }
 
+const TONE_LIST = ['emerald', 'blue', 'amber', 'violet'];
+const TONE_LABELS = { emerald: 'Emerald', blue: 'Blue', amber: 'Amber', violet: 'Violet' };
+
+function applyTone_(tone) {
+  const valid = TONE_LIST.includes(tone) ? tone : 'emerald';
+  document.documentElement.setAttribute('data-tone', valid);
+  localStorage.setItem('jk_v1_tone', valid);
+  const label = TONE_LABELS[valid];
+  const el1 = document.getElementById('toneLabel');
+  const el2 = document.getElementById('authToneLabel');
+  if (el1) el1.textContent = label;
+  if (el2) el2.textContent = label;
+}
+
+function cycleTone_() {
+  const cur = document.documentElement.getAttribute('data-tone') || 'emerald';
+  const next = TONE_LIST[(TONE_LIST.indexOf(cur) + 1) % TONE_LIST.length];
+  applyTone_(next);
+}
+
 (function initPrefs() {
   const savedTheme = localStorage.getItem('jk_v1_theme') || 'light';
+  const savedTone = localStorage.getItem('jk_v1_tone') || 'emerald';
   document.documentElement.setAttribute('data-theme', savedTheme);
+  document.documentElement.setAttribute('data-tone', savedTone);
+  document.addEventListener('DOMContentLoaded', () => applyTone_(savedTone));
 })();
 </script>

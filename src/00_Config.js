@@ -6,7 +6,7 @@
 
 const APP_META = Object.freeze({
   name: 'Jurnal Keuangan',
-  version: 'v1.0.0.0.000',
+  version: 'v1.0.0.0.003',
   schemaVersion: '1.0.0',
   locale: 'en_US',
   timeZone: 'Asia/Jakarta',

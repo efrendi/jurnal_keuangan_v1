@@ -34,6 +34,7 @@
       <div id="authError" class="alert alert-error hidden"></div>
 
       <div class="auth-footer">
+        <button id="btnAuthTone" type="button" class="btn btn-ghost small"><span class="tone-dot-mini"></span><span id="authToneLabel">Emerald</span></button>
         <button id="btnAuthLang" type="button" class="btn btn-ghost small">ID / EN</button>
         <button id="btnAuthTheme" type="button" class="btn btn-ghost small" data-i18n="toggle_theme">Tema</button>
       </div>
@@ -74,9 +75,10 @@
         </div>
         <div class="topbar-right">
           <span id="lockBadge" class="badge badge-warn hidden" data-i18n="book_locked">Buku Terkunci</span>
+          <button id="btnTone" type="button" class="btn btn-ghost small" title="Ganti warna aksen"><span class="tone-dot-mini"></span><span id="toneLabel">Emerald</span></button>
           <button id="btnLang" type="button" class="btn btn-ghost small">ID / EN</button>
           <button id="btnTheme" type="button" class="btn btn-ghost small" data-i18n="toggle_theme">Tema</button>
-          <button id="btnRefresh" type="button" class="btn btn-ghost small" data-i18n="refresh">Muat Ulang</button>
+          <button id="btnRefresh" type="button" class="btn btn-ghost small" title="Muat ulang">↻</button>
         </div>
       </header>
 
@@ -102,6 +104,10 @@
         <div class="card">
           <h3 data-i18n="accounts_title">Saldo Dompet</h3>
           <div id="dashboardAccounts" class="accounts-grid"></div>
+        </div>
+        <div class="card">
+          <h3 data-i18n="budget_gauge_title">Realisasi Budget Bulanan</h3>
+          <div id="dashboardBudgets" class="budget-list"></div>
         </div>
       </section>
 
@@ -182,6 +188,13 @@
             <h3 data-i18n="annual_report_title">Rekap Arus Kas Tahunan</h3>
             <button id="btnExportCsv" type="button" class="btn btn-ghost small" data-i18n="export_csv">Unduh CSV</button>
           </div>
+          <div class="chart-legend">
+            <span><i class="legend-dot" style="background: var(--ok);"></i><span data-i18n="kpi_income">Pemasukan</span></span>
+            <span><i class="legend-dot" style="background: var(--bad);"></i><span data-i18n="kpi_expense">Pengeluaran</span></span>
+          </div>
+          <div class="chart-wrap">
+            <svg id="annualBarChart" class="chart-svg" viewBox="0 0 720 220" preserveAspectRatio="xMidYMid meet"></svg>
+          </div>
           <div class="table-wrap">
             <table class="table">
               <thead>
@@ -211,6 +224,7 @@
         <div class="card">
           <h3 data-i18n="accounts_master_title">Master Dompet (Tanpa Batas)</h3>
           <form id="accountForm" class="inline-form">
+            <input type="hidden" id="accEditId" />
             <input id="accName" class="input" placeholder="Nama dompet" required />
             <select id="accGroup" class="input">
               <option value="cash">Cash</option>
@@ -220,24 +234,35 @@
               <option value="receivable">Receivable</option>
             </select>
             <input id="accOpening" type="number" step="0.01" class="input" placeholder="Saldo awal" value="0" />
-            <button type="submit" class="btn btn-primary" data-i18n="add">Tambah</button>
+            <input id="accBg" type="color" class="color-input" title="Warna latar" value="#e2e8f0" />
+            <input id="accFg" type="color" class="color-input" title="Warna teks" value="#0f172a" />
+            <button type="submit" id="btnSaveAcc" class="btn btn-primary" data-i18n="add">Tambah</button>
+            <button type="button" id="btnCancelAccEdit" class="btn btn-ghost hidden" data-i18n="cancel">Batal</button>
           </form>
-          <div id="settingsAccountsList" class="chip-list"></div>
+          <div id="settingsAccountsList" class="master-list"></div>
         </div>
 
         <div class="card">
           <h3 data-i18n="categories_master_title">Master Kategori (Tanpa Batas)</h3>
           <form id="categoryForm" class="inline-form">
+            <input type="hidden" id="catEditId" />
             <input id="catName" class="input" placeholder="Nama kategori" required />
             <select id="catType" class="input">
               <option value="expense" data-i18n="type_expense">Pengeluaran</option>
               <option value="income" data-i18n="type_income">Pemasukan</option>
             </select>
-            <button type="submit" class="btn btn-primary" data-i18n="add">Tambah</button>
+            <input id="catBg" type="color" class="color-input" title="Warna latar" value="#e2e8f0" />
+            <input id="catFg" type="color" class="color-input" title="Warna teks" value="#0f172a" />
+            <button type="submit" id="btnSaveCat" class="btn btn-primary" data-i18n="add">Tambah</button>
+            <button type="button" id="btnCancelCatEdit" class="btn btn-ghost hidden" data-i18n="cancel">Batal</button>
           </form>
-          <div id="settingsCategoriesList" class="chip-list"></div>
+          <div id="settingsCategoriesList" class="master-list"></div>
         </div>
-      </section>
+
+        <div id="budgetSettingsCard" class="card">
+          <h3 data-i18n="budget_settings_title">Atur Budget Bulanan</h3>
+          <div id="settingsBudgetsList" class="budget-input-grid"></div>
+        </div>
 
       <!-- USERS & ACCESS REQUESTS -->
       <section id="view-users" class="view hidden">

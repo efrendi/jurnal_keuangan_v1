@@ -97,6 +97,73 @@ function renderDashboard_() {
   `).join('');
 }
 
+function renderBudgetGauges_() {
+  const d = APP_STATE.data;
+  const wrap = document.getElementById('dashboardBudgets');
+  if (!wrap || !d) return;
+
+  const expCats = (d.categories || []).filter(c => c.type === 'expense' && c.isActive);
+  const budMap = new Map((d.budgets || []).map(b => [b.categoryId, Number(b.amount || 0)]));
+  const spentMap = new Map();
+  (d.transactions || []).forEach(tx => {
+    if (tx.type === 'expense' && tx.categoryId) {
+      spentMap.set(tx.categoryId, (spentMap.get(tx.categoryId) || 0) + Number(tx.amount || 0));
+    }
+  });
+
+  const rows = expCats.map(c => ({
+    cat: c,
+    budget: budMap.get(c.categoryId) || 0,
+    spent: spentMap.get(c.categoryId) || 0
+  })).filter(x => x.budget > 0 || x.spent > 0);
+
+  if (!rows.length) {
+    wrap.innerHTML = `<p class="muted small">${currentLang === 'en' ? 'No monthly budgets set yet.' : 'Belum ada budget bulanan yang diatur.'}</p>`;
+    return;
+  }
+
+  wrap.innerHTML = rows.map(r => {
+    const pct = r.budget > 0 ? Math.min(100, Math.round((r.spent / r.budget) * 100)) : 100;
+    const rawPct = r.budget > 0 ? Math.round((r.spent / r.budget) * 100) : 0;
+    const cls = r.budget > 0 && r.spent > r.budget ? 'over' : (rawPct >= 80 ? 'warn' : '');
+    return `
+      <div class="budget-row">
+        <div class="budget-meta">
+          <span><strong>${esc_(r.cat.name)}</strong> ${r.budget > 0 ? `<span class="muted small">(${rawPct}%)</span>` : ''}</span>
+          <span class="num small">${fmtRp_(r.spent)} / ${r.budget > 0 ? fmtRp_(r.budget) : '-'}</span>
+        </div>
+        <div class="budget-track"><div class="budget-fill ${cls}" style="width:${pct}%"></div></div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderAnnualChart_(monthsData) {
+  const svg = document.getElementById('annualBarChart');
+  if (!svg || !Array.isArray(monthsData)) return;
+  const labels = t_('months').map(m => m.slice(0, 3));
+  const maxVal = Math.max(1, ...monthsData.flatMap(m => [m.income, m.expense]));
+  const padL = 16, padR = 16, padT = 16, padB = 28;
+  const W = 720, H = 220;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const groupW = plotW / 12;
+  const barW = Math.max(8, (groupW - 14) / 2);
+
+  let out = `<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="var(--border)" stroke-width="1"/>`;
+  monthsData.forEach((m, i) => {
+    const gx = padL + i * groupW + 7;
+    const hInc = (m.income / maxVal) * plotH;
+    const hExp = (m.expense / maxVal) * plotH;
+    const yInc = padT + plotH - hInc;
+    const yExp = padT + plotH - hExp;
+    out += `<rect x="${gx}" y="${yInc}" width="${barW}" height="${Math.max(0, hInc)}" rx="4" fill="var(--ok)"><title>${esc_(labels[i])} ${esc_(t_('kpi_income'))}: ${fmtRp_(m.income)}</title></rect>`;
+    out += `<rect x="${gx + barW + 2}" y="${yExp}" width="${barW}" height="${Math.max(0, hExp)}" rx="4" fill="var(--bad)"><title>${esc_(labels[i])} ${esc_(t_('kpi_expense'))}: ${fmtRp_(m.expense)}</title></rect>`;
+    out += `<text x="${gx + barW + 1}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${esc_(labels[i])}</text>`;
+  });
+  svg.innerHTML = out;
+}
+
 function syncTxTypeFields_() {
   const type = document.getElementById('txType').value;
   document.getElementById('txCategoryWrap').classList.toggle('hidden', type === 'transfer');
@@ -200,6 +267,7 @@ async function loadAnnualReport_() {
   try {
     const res = await apiCall_('getAnnualSummary', [Number(APP_STATE.data.settings.book_year) || new Date().getFullYear()]);
     APP_STATE.annual = res;
+    renderAnnualChart_(res.months);
     const months = t_('months');
     tb.innerHTML = res.months.map(m => `
       <tr>
@@ -226,13 +294,84 @@ function renderSettings_() {
   document.getElementById('accountForm').classList.toggle('hidden', !canMaster);
   document.getElementById('categoryForm').classList.toggle('hidden', !canMaster);
 
-  document.getElementById('settingsAccountsList').innerHTML = d.accounts.map(a =>
-    `<span class="chip">${esc_(a.name)} (${esc_(a.group)}) · ${fmtRp_(a.openingBalance)}</span>`
-  ).join('');
-  document.getElementById('settingsCategoriesList').innerHTML = d.categories.map(c =>
-    `<span class="chip">${esc_(c.name)} · ${esc_(t_('type_' + c.type))}</span>`
-  ).join('');
+  document.getElementById('settingsAccountsList').innerHTML = d.accounts.map(a => `
+    <div class="master-item">
+      <div class="master-item-info">
+        <span class="color-swatch" style="background:${esc_(a.bgColor)};"></span>
+        <div>
+          <strong>${esc_(a.name)}</strong>
+          <div class="muted small">${esc_(a.group)} · ${fmtRp_(a.openingBalance)}</div>
+        </div>
+      </div>
+      ${canMaster ? `<button type="button" class="btn btn-ghost small" onclick="startEditAccount_('${esc_(a.accountId)}')">Edit</button>` : ''}
+    </div>
+  `).join('');
+
+  document.getElementById('settingsCategoriesList').innerHTML = d.categories.map(c => `
+    <div class="master-item">
+      <div class="master-item-info">
+        <span class="color-swatch" style="background:${esc_(c.bgColor)};"></span>
+        <div>
+          <strong>${esc_(c.name)}</strong>
+          <div class="muted small">${esc_(t_('type_' + c.type))}</div>
+        </div>
+      </div>
+      ${canMaster ? `<button type="button" class="btn btn-ghost small" onclick="startEditCategory_('${esc_(c.categoryId)}')">Edit</button>` : ''}
+    </div>
+  `).join('');
+
+  const canBudget = hasPerm_('budget_manage');
+  document.getElementById('budgetSettingsCard').classList.toggle('hidden', !canBudget);
+  if (canBudget) {
+    const budMap = new Map((d.budgets || []).map(b => [b.categoryId, Number(b.amount || 0)]));
+    const expCats = d.categories.filter(c => c.type === 'expense' && c.isActive);
+    document.getElementById('settingsBudgetsList').innerHTML = expCats.map(c => `
+      <div class="budget-edit-item">
+        <label class="field-label" style="margin:0;">${esc_(c.name)}</label>
+        <div style="display:flex;gap:6px;">
+          <input type="number" step="0.01" min="0" class="input" id="budIn_${esc_(c.categoryId)}" value="${budMap.get(c.categoryId) || 0}" />
+          <button type="button" class="btn btn-primary small" onclick="saveCatBudget_('${esc_(c.categoryId)}')">${esc_(t_('save'))}</button>
+        </div>
+      </div>
+    `).join('');
+  }
 }
+
+window.startEditAccount_ = function (id) {
+  const a = (APP_STATE.data.accounts || []).find(x => x.accountId === id);
+  if (!a) return;
+  document.getElementById('accEditId').value = a.accountId;
+  document.getElementById('accName').value = a.name;
+  document.getElementById('accGroup').value = a.group;
+  document.getElementById('accOpening').value = a.openingBalance;
+  document.getElementById('accBg').value = /^#[0-9a-f]{6}$/i.test(a.bgColor) ? a.bgColor : '#e2e8f0';
+  document.getElementById('accFg').value = /^#[0-9a-f]{6}$/i.test(a.fgColor) ? a.fgColor : '#0f172a';
+  document.getElementById('btnSaveAcc').textContent = t_('save');
+  document.getElementById('btnCancelAccEdit').classList.remove('hidden');
+};
+
+window.startEditCategory_ = function (id) {
+  const c = (APP_STATE.data.categories || []).find(x => x.categoryId === id);
+  if (!c) return;
+  document.getElementById('catEditId').value = c.categoryId;
+  document.getElementById('catName').value = c.name;
+  document.getElementById('catType').value = c.type;
+  document.getElementById('catBg').value = /^#[0-9a-f]{6}$/i.test(c.bgColor) ? c.bgColor : '#e2e8f0';
+  document.getElementById('catFg').value = /^#[0-9a-f]{6}$/i.test(c.fgColor) ? c.fgColor : '#0f172a';
+  document.getElementById('btnSaveCat').textContent = t_('save');
+  document.getElementById('btnCancelCatEdit').classList.remove('hidden');
+};
+
+window.saveCatBudget_ = async function (categoryId) {
+  const el = document.getElementById('budIn_' + categoryId);
+  if (!el) return;
+  const year = Number(APP_STATE.data.settings.book_year) || new Date().getFullYear();
+  try {
+    await apiCall_('saveBudget', [year, APP_STATE.selectedMonth, categoryId, Number(el.value || 0)]);
+    toast_(currentLang === 'en' ? 'Budget saved.' : 'Budget disimpan.');
+    await window.bootApp();
+  } catch (err) { toast_(err.message); }
+};
 
 function renderPermCheckboxes_(containerId, prefix, selectedMap) {
   const el = document.getElementById(containerId);
@@ -345,6 +484,7 @@ function renderAll_() {
   document.getElementById('authVersionBadge').textContent = d.meta.version;
   renderMonthSelect_();
   renderDashboard_();
+  renderBudgetGauges_();
   renderTransactions_();
   renderSettings_();
 }
@@ -377,6 +517,7 @@ function initAppEvents_() {
   });
   document.getElementById('btnLang').addEventListener('click', toggleLang_);
   document.getElementById('btnTheme').addEventListener('click', toggleTheme_);
+    document.getElementById('btnTone').addEventListener('click', cycleTone_);
   document.getElementById('btnRefresh').addEventListener('click', () => window.bootApp());
   document.getElementById('monthSelect').addEventListener('change', e => {
     APP_STATE.selectedMonth = Number(e.target.value);
@@ -407,16 +548,33 @@ function initAppEvents_() {
     } catch (err) { toast_(err.message); }
   });
 
+  document.getElementById('btnCancelAccEdit').addEventListener('click', () => {
+    document.getElementById('accountForm').reset();
+    document.getElementById('accEditId').value = '';
+    document.getElementById('btnSaveAcc').textContent = t_('add');
+    document.getElementById('btnCancelAccEdit').classList.add('hidden');
+  });
+
+  document.getElementById('btnCancelCatEdit').addEventListener('click', () => {
+    document.getElementById('categoryForm').reset();
+    document.getElementById('catEditId').value = '';
+    document.getElementById('btnSaveCat').textContent = t_('add');
+    document.getElementById('btnCancelCatEdit').classList.add('hidden');
+  });
+
   document.getElementById('accountForm').addEventListener('submit', async e => {
     e.preventDefault();
     try {
       await apiCall_('saveAccount', [{
+        accountId: document.getElementById('accEditId').value || undefined,
         name: document.getElementById('accName').value.trim(),
         group: document.getElementById('accGroup').value,
-        openingBalance: Number(document.getElementById('accOpening').value || 0)
+        openingBalance: Number(document.getElementById('accOpening').value || 0),
+        bgColor: document.getElementById('accBg').value,
+        fgColor: document.getElementById('accFg').value
       }]);
-      document.getElementById('accountForm').reset();
-      toast_(currentLang === 'en' ? 'Account added.' : 'Dompet ditambahkan.');
+      document.getElementById('btnCancelAccEdit').click();
+      toast_(currentLang === 'en' ? 'Account saved.' : 'Dompet disimpan.');
       await window.bootApp();
     } catch (err) { toast_(err.message); }
   });
@@ -425,11 +583,14 @@ function initAppEvents_() {
     e.preventDefault();
     try {
       await apiCall_('saveCategory', [{
+        categoryId: document.getElementById('catEditId').value || undefined,
         name: document.getElementById('catName').value.trim(),
-        type: document.getElementById('catType').value
+        type: document.getElementById('catType').value,
+        bgColor: document.getElementById('catBg').value,
+        fgColor: document.getElementById('catFg').value
       }]);
-      document.getElementById('categoryForm').reset();
-      toast_(currentLang === 'en' ? 'Category added.' : 'Kategori ditambahkan.');
+      document.getElementById('btnCancelCatEdit').click();
+      toast_(currentLang === 'en' ? 'Category saved.' : 'Kategori disimpan.');
       await window.bootApp();
     } catch (err) { toast_(err.message); }
   });
