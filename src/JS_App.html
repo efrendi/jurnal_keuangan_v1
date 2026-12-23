@@ -1,0 +1,497 @@
+<script>
+const APP_STATE = {
+  data: null,
+  annual: null,
+  currentView: 'dashboard',
+  selectedMonth: new Date().getMonth() + 1
+};
+
+function esc_(s) {
+  return String(s === null || s === undefined ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function fmtRp_(num) {
+  const n = Number(num || 0);
+  const abs = Math.abs(n).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (n < 0 ? '-Rp ' : 'Rp ') + abs;
+}
+
+function toast_(msg) {
+  const el = document.getElementById('appToast');
+  el.textContent = msg;
+  el.classList.remove('hidden');
+  clearTimeout(window.__jkToastTimer);
+  window.__jkToastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
+}
+
+function hasPerm_(perm) {
+  const u = APP_STATE.data && APP_STATE.data.user;
+  if (!u) return false;
+  if (u.role === 'admin') return true;
+  return Boolean(u.permissions && u.permissions[perm]);
+}
+
+function isAdmin_() {
+  const u = APP_STATE.data && APP_STATE.data.user;
+  return Boolean(u && u.role === 'admin');
+}
+
+function accountName_(id) {
+  const list = (APP_STATE.data && APP_STATE.data.accounts) || [];
+  const found = list.find(a => a.accountId === id);
+  return found ? found.name : (id || '-');
+}
+
+function categoryName_(id) {
+  const list = (APP_STATE.data && APP_STATE.data.categories) || [];
+  const found = list.find(c => c.categoryId === id);
+  return found ? found.name : (id || '-');
+}
+
+function renderMonthSelect_() {
+  const sel = document.getElementById('monthSelect');
+  const months = t_('months');
+  sel.innerHTML = months.map((m, i) => `<option value="${i + 1}" ${i + 1 === APP_STATE.selectedMonth ? 'selected' : ''}>${esc_(m)}</option>`).join('');
+}
+
+function switchView_(view) {
+  APP_STATE.currentView = view;
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.view === view);
+  });
+  document.querySelectorAll('.view').forEach(sec => {
+    const active = sec.id === 'view-' + view;
+    sec.classList.toggle('hidden', !active);
+    sec.classList.toggle('active', active);
+  });
+  document.getElementById('pageTitle').textContent = t_('nav_' + view);
+
+  if (view === 'reports') loadAnnualReport_();
+  if (view === 'users') loadUsersView_();
+}
+
+function renderDashboard_() {
+  const d = APP_STATE.data;
+  if (!d) return;
+  document.getElementById('kpiIncome').textContent = fmtRp_(d.summary.monthIncome);
+  document.getElementById('kpiExpense').textContent = fmtRp_(d.summary.monthExpense);
+  const netEl = document.getElementById('kpiNet');
+  netEl.textContent = fmtRp_(d.summary.netCashflow);
+  netEl.className = 'kpi-val ' + (d.summary.netCashflow >= 0 ? 'text-ok' : 'text-bad');
+
+  const wrap = document.getElementById('dashboardAccounts');
+  if (!d.accounts.length) {
+    wrap.innerHTML = `<p class="muted small">${currentLang === 'en' ? 'No accounts yet. Add them in Settings.' : 'Belum ada dompet. Tambahkan di menu Pengaturan.'}</p>`;
+    return;
+  }
+  wrap.innerHTML = d.accounts.map(a => `
+    <div class="acc-card">
+      <div class="muted small">${esc_(a.name)} · ${esc_(a.group)}</div>
+      <strong>${fmtRp_(a.balance)}</strong>
+    </div>
+  `).join('');
+}
+
+function syncTxTypeFields_() {
+  const type = document.getElementById('txType').value;
+  document.getElementById('txCategoryWrap').classList.toggle('hidden', type === 'transfer');
+  document.getElementById('txFromWrap').classList.toggle('hidden', type === 'income');
+  document.getElementById('txToWrap').classList.toggle('hidden', type === 'expense');
+
+  const cats = ((APP_STATE.data && APP_STATE.data.categories) || []).filter(c => c.isActive && c.type === type);
+  document.getElementById('txCategory').innerHTML = cats.map(c => `<option value="${esc_(c.categoryId)}">${esc_(c.name)}</option>`).join('');
+}
+
+function renderTransactions_() {
+  const d = APP_STATE.data;
+  if (!d) return;
+  document.getElementById('txFormCard').classList.toggle('hidden', !hasPerm_('tx_create') && !document.getElementById('txEditId').value);
+
+  const accOpts = d.accounts.filter(a => a.isActive).map(a => `<option value="${esc_(a.accountId)}">${esc_(a.name)}</option>`).join('');
+  document.getElementById('txFromAccount').innerHTML = accOpts;
+  document.getElementById('txToAccount').innerHTML = accOpts;
+  syncTxTypeFields_();
+
+  const tb = document.getElementById('txTableBody');
+  if (!hasPerm_('tx_view')) {
+    tb.innerHTML = `<tr><td colspan="7" class="muted">${currentLang === 'en' ? 'You do not have permission to view transactions.' : 'Anda belum memiliki izin melihat transaksi.'}</td></tr>`;
+    return;
+  }
+  if (!d.transactions.length) {
+    tb.innerHTML = `<tr><td colspan="7" class="muted">${currentLang === 'en' ? 'No transactions this month.' : 'Belum ada transaksi di bulan ini.'}</td></tr>`;
+    return;
+  }
+  const canEdit = hasPerm_('tx_edit');
+  const canDel = hasPerm_('tx_delete');
+  tb.innerHTML = d.transactions.map(tx => {
+    const accLabel = tx.type === 'expense'
+      ? accountName_(tx.fromAccountId)
+      : tx.type === 'income'
+        ? accountName_(tx.toAccountId)
+        : accountName_(tx.fromAccountId) + ' → ' + accountName_(tx.toAccountId);
+    const noteText = tx.partyName ? `${tx.partyName} — ${tx.note}` : tx.note;
+    return `
+      <tr>
+        <td>${esc_(tx.date)}</td>
+        <td>${esc_(t_('type_' + tx.type))}</td>
+        <td>${tx.type === 'transfer' ? '-' : esc_(categoryName_(tx.categoryId))}</td>
+        <td>${esc_(accLabel)}</td>
+        <td>${esc_(noteText)}</td>
+        <td class="right ${tx.type === 'income' ? 'text-ok' : tx.type === 'expense' ? 'text-bad' : ''}">${fmtRp_(tx.amount)}</td>
+        <td>
+          ${canEdit ? `<button type="button" class="btn btn-ghost small" onclick="startEditTx_('${esc_(tx.txId)}')">Edit</button>` : ''}
+          ${canDel ? `<button type="button" class="btn btn-danger small" onclick="deleteTx_('${esc_(tx.txId)}')">×</button>` : ''}
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+window.startEditTx_ = function (txId) {
+  const tx = (APP_STATE.data.transactions || []).find(x => x.txId === txId);
+  if (!tx) return;
+  document.getElementById('txFormCard').classList.remove('hidden');
+  document.getElementById('txFormTitle').textContent = t_('tx_edit_title');
+  document.getElementById('txEditId').value = tx.txId;
+  document.getElementById('txDate').value = tx.date;
+  document.getElementById('txType').value = tx.type;
+  syncTxTypeFields_();
+  if (tx.categoryId) document.getElementById('txCategory').value = tx.categoryId;
+  if (tx.fromAccountId) document.getElementById('txFromAccount').value = tx.fromAccountId;
+  if (tx.toAccountId) document.getElementById('txToAccount').value = tx.toAccountId;
+  document.getElementById('txAmount').value = tx.amount;
+  document.getElementById('txParty').value = tx.partyName || '';
+  document.getElementById('txNote').value = tx.note || '';
+  document.getElementById('btnCancelTxEdit').classList.remove('hidden');
+};
+
+function resetTxForm_() {
+  document.getElementById('txForm').reset();
+  document.getElementById('txEditId').value = '';
+  document.getElementById('txFormTitle').textContent = t_('tx_add_title');
+  document.getElementById('txDate').value = new Date().toISOString().slice(0, 10);
+  document.getElementById('btnCancelTxEdit').classList.add('hidden');
+  syncTxTypeFields_();
+}
+
+window.deleteTx_ = async function (txId) {
+  const ok = confirm(currentLang === 'en' ? 'Delete this transaction?' : 'Hapus transaksi ini?');
+  if (!ok) return;
+  try {
+    await apiCall_('deleteTransaction', [txId]);
+    toast_(currentLang === 'en' ? 'Transaction deleted.' : 'Transaksi dihapus.');
+    await window.bootApp();
+  } catch (e) { toast_(e.message); }
+};
+
+async function loadAnnualReport_() {
+  const tb = document.getElementById('annualTableBody');
+  const exportBtn = document.getElementById('btnExportCsv');
+  exportBtn.classList.toggle('hidden', !hasPerm_('report_export'));
+  if (!hasPerm_('report_view')) {
+    tb.innerHTML = `<tr><td colspan="4" class="muted">${currentLang === 'en' ? 'Missing permission: report_view' : 'Izin lihat laporan belum aktif.'}</td></tr>`;
+    return;
+  }
+  try {
+    const res = await apiCall_('getAnnualSummary', [Number(APP_STATE.data.settings.book_year) || new Date().getFullYear()]);
+    APP_STATE.annual = res;
+    const months = t_('months');
+    tb.innerHTML = res.months.map(m => `
+      <tr>
+        <td>${esc_(months[m.month - 1])}</td>
+        <td class="right text-ok">${fmtRp_(m.income)}</td>
+        <td class="right text-bad">${fmtRp_(m.expense)}</td>
+        <td class="right ${m.net >= 0 ? 'text-ok' : 'text-bad'}">${fmtRp_(m.net)}</td>
+      </tr>
+    `).join('');
+  } catch (e) { toast_(e.message); }
+}
+
+function renderSettings_() {
+  const d = APP_STATE.data;
+  if (!d) return;
+  document.getElementById('adminLockCard').classList.toggle('hidden', !isAdmin_());
+  const locked = d.settings.book_locked === 'true';
+  document.getElementById('lockBadge').classList.toggle('hidden', !locked);
+  document.getElementById('btnToggleLock').textContent = locked
+    ? (currentLang === 'en' ? 'Unlock Book' : 'Buka Kunci Buku')
+    : (currentLang === 'en' ? 'Lock Book' : 'Kunci Buku');
+
+  const canMaster = hasPerm_('master_manage');
+  document.getElementById('accountForm').classList.toggle('hidden', !canMaster);
+  document.getElementById('categoryForm').classList.toggle('hidden', !canMaster);
+
+  document.getElementById('settingsAccountsList').innerHTML = d.accounts.map(a =>
+    `<span class="chip">${esc_(a.name)} (${esc_(a.group)}) · ${fmtRp_(a.openingBalance)}</span>`
+  ).join('');
+  document.getElementById('settingsCategoriesList').innerHTML = d.categories.map(c =>
+    `<span class="chip">${esc_(c.name)} · ${esc_(t_('type_' + c.type))}</span>`
+  ).join('');
+}
+
+function renderPermCheckboxes_(containerId, prefix, selectedMap) {
+  const el = document.getElementById(containerId);
+  el.innerHTML = JK_PERM_KEYS.map(k => {
+    const checked = selectedMap && selectedMap[k] ? 'checked' : '';
+    return `<label class="check-item"><input type="checkbox" data-perm="${k}" id="${prefix}_${k}" ${checked} /><span>${esc_(t_('perm_' + k))}</span></label>`;
+  }).join('');
+}
+
+function readPermCheckboxes_(containerEl) {
+  const out = {};
+  JK_PERM_KEYS.forEach(k => {
+    const box = containerEl.querySelector(`input[data-perm="${k}"]`);
+    out[k] = Boolean(box && box.checked);
+  });
+  return out;
+}
+
+async function loadUsersView_() {
+  const admin = isAdmin_();
+  document.getElementById('adminUsersPanel').classList.toggle('hidden', !admin);
+  document.getElementById('memberRequestPanel').classList.toggle('hidden', admin);
+
+  if (admin) {
+    renderPermCheckboxes_('invitePermChecks', 'inv', { tx_view: true, tx_create: true });
+    try {
+      const users = await apiCall_('listUsers', []);
+      document.getElementById('usersListContainer').innerHTML = users.map(u => {
+        const checks = u.role === 'admin'
+          ? `<span class="badge badge-ok">Super Admin (Full Access)</span>`
+          : `<div class="check-grid" id="uPerms_${esc_(u.userId)}">` +
+              JK_PERM_KEYS.map(k => `<label class="check-item"><input type="checkbox" data-perm="${k}" ${u.permissions[k] ? 'checked' : ''} /><span>${esc_(t_('perm_' + k))}</span></label>`).join('') +
+            `</div>
+            <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary small" onclick="saveUserPerms_('${esc_(u.userId)}')">${esc_(t_('save'))}</button>
+              <button type="button" class="btn btn-ghost small" onclick="toggleUserStatus_('${esc_(u.userId)}','${u.status === 'disabled' ? 'active' : 'disabled'}')">${u.status === 'disabled' ? 'Enable' : 'Disable'}</button>
+            </div>`;
+        return `
+          <div class="user-row-card">
+            <div class="card-head">
+              <div><strong>${esc_(u.displayName)}</strong> <span class="muted small">(${esc_(u.email)})</span></div>
+              <span class="badge ${u.status === 'active' ? 'badge-ok' : 'badge-warn'}">${esc_(u.status)}</span>
+            </div>
+            ${checks}
+          </div>
+        `;
+      }).join('');
+    } catch (e) { toast_(e.message); }
+  } else {
+    renderPermCheckboxes_('reqPermChecks', 'req', {});
+  }
+
+  try {
+    const reqs = await apiCall_('listAccessRequests', []);
+    const wrap = document.getElementById('accessRequestsContainer');
+    if (!reqs.length) {
+      wrap.innerHTML = `<p class="muted small">${currentLang === 'en' ? 'No access requests.' : 'Belum ada permintaan akses.'}</p>`;
+      return;
+    }
+    wrap.innerHTML = reqs.map(r => `
+      <div class="user-row-card">
+        <div class="card-head">
+          <div><strong>${esc_(r.email)}</strong> · <span class="muted small">${esc_(r.requestedPerms.join(', '))}</span></div>
+          <span class="badge ${r.status === 'approved' ? 'badge-ok' : 'badge-warn'}">${esc_(r.status)}</span>
+        </div>
+        <div class="muted small">${esc_(r.reason || '-')}</div>
+        ${admin && r.status === 'pending' ? `
+          <div style="margin-top:8px;display:flex;gap:8px;">
+            <button type="button" class="btn btn-primary small" onclick="reviewReq_('${esc_(r.requestId)}','approved')">Approve</button>
+            <button type="button" class="btn btn-danger small" onclick="reviewReq_('${esc_(r.requestId)}','rejected')">Reject</button>
+          </div>
+        ` : ''}
+      </div>
+    `).join('');
+  } catch (e) { toast_(e.message); }
+}
+
+window.saveUserPerms_ = async function (userId) {
+  const container = document.getElementById('uPerms_' + userId);
+  if (!container) return;
+  try {
+    await apiCall_('updateUserPermissions', [userId, readPermCheckboxes_(container)]);
+    toast_(currentLang === 'en' ? 'Permissions updated.' : 'Hak akses diperbarui.');
+    loadUsersView_();
+  } catch (e) { toast_(e.message); }
+};
+
+window.toggleUserStatus_ = async function (userId, status) {
+  try {
+    await apiCall_('updateUserPermissions', [userId, null, undefined, status]);
+    toast_(currentLang === 'en' ? 'User status updated.' : 'Status user diperbarui.');
+    loadUsersView_();
+  } catch (e) { toast_(e.message); }
+};
+
+window.reviewReq_ = async function (requestId, decision) {
+  try {
+    await apiCall_('reviewAccessRequest', [requestId, decision, '']);
+    toast_(decision === 'approved' ? 'Approved!' : 'Rejected.');
+    loadUsersView_();
+  } catch (e) { toast_(e.message); }
+};
+
+function renderAll_() {
+  const d = APP_STATE.data;
+  if (!d) return;
+  document.getElementById('sidebarUserName').textContent = d.user.displayName || d.user.email;
+  document.getElementById('sidebarUserRole').textContent = d.user.role === 'admin' ? 'Super Admin' : 'User';
+  document.getElementById('appVersionBadge').textContent = d.meta.version;
+  document.getElementById('authVersionBadge').textContent = d.meta.version;
+  renderMonthSelect_();
+  renderDashboard_();
+  renderTransactions_();
+  renderSettings_();
+}
+
+window.onLangChanged = function () {
+  if (!APP_STATE.data) return;
+  renderAll_();
+  if (APP_STATE.currentView === 'reports') loadAnnualReport_();
+  if (APP_STATE.currentView === 'users') loadUsersView_();
+  document.getElementById('pageTitle').textContent = t_('nav_' + APP_STATE.currentView);
+};
+
+window.bootApp = async function () {
+  try {
+    const data = await apiCall_('getBootstrapData', [APP_STATE.selectedMonth]);
+    APP_STATE.data = data;
+    showAppScreen_();
+    renderAll_();
+    if (!document.getElementById('txDate').value) {
+      document.getElementById('txDate').value = new Date().toISOString().slice(0, 10);
+    }
+  } catch (e) {
+    toast_(e.message);
+  }
+};
+
+function initAppEvents_() {
+  document.querySelectorAll('.nav-item').forEach(btn => {
+    btn.addEventListener('click', () => switchView_(btn.dataset.view));
+  });
+  document.getElementById('btnLang').addEventListener('click', toggleLang_);
+  document.getElementById('btnTheme').addEventListener('click', toggleTheme_);
+  document.getElementById('btnRefresh').addEventListener('click', () => window.bootApp());
+  document.getElementById('monthSelect').addEventListener('change', e => {
+    APP_STATE.selectedMonth = Number(e.target.value);
+    window.bootApp();
+  });
+  document.getElementById('txType').addEventListener('change', syncTxTypeFields_);
+  document.getElementById('btnCancelTxEdit').addEventListener('click', resetTxForm_);
+
+  document.getElementById('txForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const editId = document.getElementById('txEditId').value;
+    const payload = {
+      date: document.getElementById('txDate').value,
+      type: document.getElementById('txType').value,
+      categoryId: document.getElementById('txCategory').value,
+      fromAccountId: document.getElementById('txFromAccount').value,
+      toAccountId: document.getElementById('txToAccount').value,
+      amount: Number(document.getElementById('txAmount').value),
+      partyName: document.getElementById('txParty').value.trim(),
+      note: document.getElementById('txNote').value.trim()
+    };
+    try {
+      if (editId) await apiCall_('updateTransaction', [editId, payload]);
+      else await apiCall_('createTransaction', [payload]);
+      resetTxForm_();
+      toast_(currentLang === 'en' ? 'Saved!' : 'Tersimpan!');
+      await window.bootApp();
+    } catch (err) { toast_(err.message); }
+  });
+
+  document.getElementById('accountForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    try {
+      await apiCall_('saveAccount', [{
+        name: document.getElementById('accName').value.trim(),
+        group: document.getElementById('accGroup').value,
+        openingBalance: Number(document.getElementById('accOpening').value || 0)
+      }]);
+      document.getElementById('accountForm').reset();
+      toast_(currentLang === 'en' ? 'Account added.' : 'Dompet ditambahkan.');
+      await window.bootApp();
+    } catch (err) { toast_(err.message); }
+  });
+
+  document.getElementById('categoryForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    try {
+      await apiCall_('saveCategory', [{
+        name: document.getElementById('catName').value.trim(),
+        type: document.getElementById('catType').value
+      }]);
+      document.getElementById('categoryForm').reset();
+      toast_(currentLang === 'en' ? 'Category added.' : 'Kategori ditambahkan.');
+      await window.bootApp();
+    } catch (err) { toast_(err.message); }
+  });
+
+  document.getElementById('btnToggleLock').addEventListener('click', async () => {
+    const locked = APP_STATE.data.settings.book_locked === 'true';
+    try {
+      await apiCall_('setBookLocked', [!locked]);
+      await window.bootApp();
+    } catch (err) { toast_(err.message); }
+  });
+
+  document.getElementById('btnExportCsv').addEventListener('click', () => {
+    if (!APP_STATE.annual) return;
+    const rows = [['month', 'income', 'expense', 'net']].concat(
+      APP_STATE.annual.months.map(m => [m.month, m.income, m.expense, m.net])
+    );
+    const csv = rows.map(r => r.join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `jurnal-keuangan-${APP_STATE.annual.year}.csv`;
+    a.click();
+  });
+
+  document.getElementById('inviteForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const perms = readPermCheckboxes_(document.getElementById('invitePermChecks'));
+    try {
+      await apiCall_('inviteUser', [
+        document.getElementById('invEmail').value.trim(),
+        document.getElementById('invName').value.trim(),
+        perms,
+        []
+      ]);
+      document.getElementById('inviteForm').reset();
+      toast_(currentLang === 'en' ? 'Invite & OTP sent!' : 'Undangan & OTP terkirim!');
+      loadUsersView_();
+    } catch (err) { toast_(err.message); }
+  });
+
+  document.getElementById('accessReqForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const picked = [];
+    JK_PERM_KEYS.forEach(k => {
+      const box = document.querySelector(`#reqPermChecks input[data-perm="${k}"]`);
+      if (box && box.checked) picked.push(k);
+    });
+    try {
+      await apiCall_('submitAccessRequest', [picked, document.getElementById('reqReason').value.trim()]);
+      document.getElementById('accessReqForm').reset();
+      toast_(currentLang === 'en' ? 'Request submitted!' : 'Permintaan terkirim!');
+      loadUsersView_();
+    } catch (err) { toast_(err.message); }
+  });
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  applyI18n_();
+  initAuthUI_();
+  initAppEvents_();
+  if (getSessionToken_()) window.bootApp();
+  else showAuthScreen_('');
+});
+</script>

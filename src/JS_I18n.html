@@ -1,0 +1,177 @@
+<script>
+const JK_PERM_KEYS = [
+  'tx_view', 'tx_create', 'tx_edit', 'tx_delete', 'tx_own_only',
+  'report_view', 'report_export', 'budget_manage', 'master_manage',
+  'balance_adjust', 'backup_manage'
+];
+
+const JK_I18N = {
+  id: {
+    auth_subtitle: 'Masuk dengan email terdaftar untuk mengakses buku keuangan.',
+    email: 'Email',
+    send_otp: 'Kirim Kode OTP',
+    otp_code: 'Kode Verifikasi (6 Digit)',
+    verify_otp: 'Verifikasi & Masuk',
+    change_email: 'Ganti Email',
+    toggle_theme: 'Tema',
+    nav_dashboard: 'Beranda',
+    nav_transactions: 'Transaksi',
+    nav_reports: 'Laporan',
+    nav_settings: 'Pengaturan',
+    nav_users: 'Akses & User',
+    logout: 'Keluar',
+    book_locked: 'Buku Terkunci',
+    refresh: 'Muat Ulang',
+    kpi_income: 'Pemasukan Bulan Ini',
+    kpi_expense: 'Pengeluaran Bulan Ini',
+    kpi_net: 'Arus Kas Bersih',
+    accounts_title: 'Saldo Dompet',
+    tx_add_title: 'Tambah Transaksi',
+    tx_edit_title: 'Edit Transaksi',
+    date: 'Tanggal',
+    type: 'Jenis',
+    type_expense: 'Pengeluaran',
+    type_income: 'Pemasukan',
+    type_transfer: 'Mutasi / Transfer',
+    category: 'Kategori',
+    from_account: 'Dari Dompet',
+    to_account: 'Ke Dompet',
+    amount: 'Nominal',
+    party_name: 'Pihak (opsional)',
+    note: 'Keterangan',
+    save: 'Simpan',
+    cancel: 'Batal',
+    tx_list_title: 'Riwayat Transaksi Bulan Ini',
+    account: 'Dompet',
+    actions: 'Aksi',
+    annual_report_title: 'Rekap Arus Kas Tahunan',
+    export_csv: 'Unduh CSV',
+    month: 'Bulan',
+    book_lock_title: 'Kunci Tahun Buku (Admin)',
+    book_lock_desc: 'Saat terkunci, semua perubahan transaksi dan master diblokir oleh server.',
+    accounts_master_title: 'Master Dompet (Tanpa Batas)',
+    categories_master_title: 'Master Kategori (Tanpa Batas)',
+    add: 'Tambah',
+    invite_user_title: 'Tambah User Baru (Konfirmasi Email OTP)',
+    permissions_label: 'Hak Akses (Checkbox)',
+    send_invite: 'Kirim Undangan & OTP',
+    users_list_title: 'Daftar User & Edit Izin',
+    request_access_title: 'Minta Akses Tambahan',
+    submit_request: 'Kirim Permintaan',
+    access_requests_title: 'Riwayat Permintaan Akses',
+    months: ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'],
+    perm_tx_view: 'Lihat transaksi',
+    perm_tx_create: 'Tambah transaksi',
+    perm_tx_edit: 'Edit transaksi',
+    perm_tx_delete: 'Hapus transaksi',
+    perm_tx_own_only: 'Hanya transaksi sendiri',
+    perm_report_view: 'Lihat laporan',
+    perm_report_export: 'Unduh laporan',
+    perm_budget_manage: 'Atur budget',
+    perm_master_manage: 'Kelola dompet & kategori',
+    perm_balance_adjust: 'Penyesuaian saldo',
+    perm_backup_manage: 'Kelola backup'
+  },
+  en: {
+    auth_subtitle: 'Sign in with a registered email to access the ledger.',
+    email: 'Email',
+    send_otp: 'Send OTP Code',
+    otp_code: 'Verification Code (6 Digits)',
+    verify_otp: 'Verify & Sign In',
+    change_email: 'Change Email',
+    toggle_theme: 'Theme',
+    nav_dashboard: 'Dashboard',
+    nav_transactions: 'Transactions',
+    nav_reports: 'Reports',
+    nav_settings: 'Settings',
+    nav_users: 'Users & Access',
+    logout: 'Sign Out',
+    book_locked: 'Book Locked',
+    refresh: 'Refresh',
+    kpi_income: 'Monthly Income',
+    kpi_expense: 'Monthly Expense',
+    kpi_net: 'Net Cashflow',
+    accounts_title: 'Account Balances',
+    tx_add_title: 'Add Transaction',
+    tx_edit_title: 'Edit Transaction',
+    date: 'Date',
+    type: 'Type',
+    type_expense: 'Expense',
+    type_income: 'Income',
+    type_transfer: 'Transfer',
+    category: 'Category',
+    from_account: 'From Account',
+    to_account: 'To Account',
+    amount: 'Amount',
+    party_name: 'Party (optional)',
+    note: 'Note',
+    save: 'Save',
+    cancel: 'Cancel',
+    tx_list_title: 'Transactions This Month',
+    account: 'Account',
+    actions: 'Actions',
+    annual_report_title: 'Annual Cashflow Summary',
+    export_csv: 'Export CSV',
+    month: 'Month',
+    book_lock_title: 'Lock Accounting Year (Admin)',
+    book_lock_desc: 'When locked, all transaction and master changes are blocked server-side.',
+    accounts_master_title: 'Accounts Master (Unlimited)',
+    categories_master_title: 'Categories Master (Unlimited)',
+    add: 'Add',
+    invite_user_title: 'Invite User (Email OTP Verification)',
+    permissions_label: 'Permissions (Checkboxes)',
+    send_invite: 'Send Invite & OTP',
+    users_list_title: 'Users & Edit Permissions',
+    request_access_title: 'Request Additional Access',
+    submit_request: 'Submit Request',
+    access_requests_title: 'Access Request History',
+    months: ['January','February','March','April','May','June','July','August','September','October','November','December'],
+    perm_tx_view: 'View transactions',
+    perm_tx_create: 'Create transactions',
+    perm_tx_edit: 'Edit transactions',
+    perm_tx_delete: 'Delete transactions',
+    perm_tx_own_only: 'Own transactions only',
+    perm_report_view: 'View reports',
+    perm_report_export: 'Export reports',
+    perm_budget_manage: 'Manage budgets',
+    perm_master_manage: 'Manage accounts & categories',
+    perm_balance_adjust: 'Adjust balances',
+    perm_backup_manage: 'Manage backups'
+  }
+};
+
+let currentLang = localStorage.getItem('jk_v1_lang') || 'id';
+
+function t_(key) {
+  const dict = JK_I18N[currentLang] || JK_I18N.id;
+  return dict[key] !== undefined ? dict[key] : key;
+}
+
+function applyI18n_() {
+  document.documentElement.lang = currentLang;
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    const val = t_(key);
+    if (typeof val === 'string') el.textContent = val;
+  });
+}
+
+function toggleLang_() {
+  currentLang = currentLang === 'id' ? 'en' : 'id';
+  localStorage.setItem('jk_v1_lang', currentLang);
+  applyI18n_();
+  if (typeof window.onLangChanged === 'function') window.onLangChanged();
+}
+
+function toggleTheme_() {
+  const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  const next = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('jk_v1_theme', next);
+}
+
+(function initPrefs() {
+  const savedTheme = localStorage.getItem('jk_v1_theme') || 'light';
+  document.documentElement.setAttribute('data-theme', savedTheme);
+})();
+</script>

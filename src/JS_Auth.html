@@ -1,0 +1,113 @@
+<script>
+const SESSION_STORAGE_KEY = 'jk_v1_session_token';
+
+function getSessionToken_() {
+  return localStorage.getItem(SESSION_STORAGE_KEY) || '';
+}
+
+function setSessionToken_(token) {
+  if (token) localStorage.setItem(SESSION_STORAGE_KEY, token);
+  else localStorage.removeItem(SESSION_STORAGE_KEY);
+}
+
+function apiCall_(method, args) {
+  return new Promise((resolve, reject) => {
+    google.script.run
+      .withSuccessHandler(resolve)
+      .withFailureHandler(err => {
+        const msg = err && err.message ? err.message : String(err);
+        if (/AUTH_REQUIRED|AUTH_INVALID|AUTH_EXPIRED|AUTH_DENIED/.test(msg)) {
+          setSessionToken_('');
+          showAuthScreen_(msg);
+        }
+        reject(new Error(msg));
+      })
+      .journalApi(method, Array.isArray(args) ? args : [], getSessionToken_());
+  });
+}
+
+function showAuthError_(msg) {
+  const el = document.getElementById('authError');
+  if (!el) return;
+  if (!msg) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
+
+function showAuthScreen_(errorMsg) {
+  document.getElementById('appScreen').classList.add('hidden');
+  document.getElementById('authScreen').classList.remove('hidden');
+  document.getElementById('authStepEmail').classList.remove('hidden');
+  document.getElementById('authStepOtp').classList.add('hidden');
+  showAuthError_(errorMsg || '');
+}
+
+function showAppScreen_() {
+  document.getElementById('authScreen').classList.add('hidden');
+  document.getElementById('appScreen').classList.remove('hidden');
+}
+
+function initAuthUI_() {
+  let pendingEmail = '';
+
+  document.getElementById('btnAuthLang').addEventListener('click', toggleLang_);
+  document.getElementById('btnAuthTheme').addEventListener('click', toggleTheme_);
+
+  document.getElementById('btnSendOtp').addEventListener('click', async () => {
+    const email = document.getElementById('authEmailInput').value.trim().toLowerCase();
+    if (!email) return showAuthError_(currentLang === 'en' ? 'Enter your email address.' : 'Masukkan alamat email.');
+    showAuthError_('');
+    const btn = document.getElementById('btnSendOtp');
+    btn.disabled = true;
+    try {
+      await apiCall_('requestLoginOtp', [email]);
+      pendingEmail = email;
+      document.getElementById('otpSentHint').textContent =
+        (currentLang === 'en' ? 'Verification code sent to ' : 'Kode verifikasi dikirim ke ') + email;
+      document.getElementById('authStepEmail').classList.add('hidden');
+      document.getElementById('authStepOtp').classList.remove('hidden');
+      document.getElementById('authOtpInput').focus();
+    } catch (e) {
+      showAuthError_(e.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('btnVerifyOtp').addEventListener('click', async () => {
+    const code = document.getElementById('authOtpInput').value.trim();
+    if (!/^\d{6}$/.test(code)) {
+      return showAuthError_(currentLang === 'en' ? 'Enter the 6-digit code.' : 'Masukkan 6 digit kode OTP.');
+    }
+    showAuthError_('');
+    const btn = document.getElementById('btnVerifyOtp');
+    btn.disabled = true;
+    try {
+      const res = await apiCall_('confirmEmailOtp', [pendingEmail, code]);
+      setSessionToken_(res.token);
+      document.getElementById('authOtpInput').value = '';
+      showAppScreen_();
+      if (typeof window.bootApp === 'function') window.bootApp();
+    } catch (e) {
+      showAuthError_(e.message);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById('btnBackEmail').addEventListener('click', () => {
+    document.getElementById('authStepOtp').classList.add('hidden');
+    document.getElementById('authStepEmail').classList.remove('hidden');
+    showAuthError_('');
+  });
+
+  document.getElementById('btnLogout').addEventListener('click', () => {
+    setSessionToken_('');
+    showAuthScreen_('');
+  });
+}
+</script>

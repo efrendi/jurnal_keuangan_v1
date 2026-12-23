@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title><?= appName ?> · <?= appVersion ?></title>
+  <?!= include_('Styles'); ?>
+</head>
+<body>
+  <!-- AUTH VIEW -->
+  <div id="authScreen" class="auth-wrap">
+    <div class="auth-card">
+      <div class="brand-row">
+        <span class="brand-dot"></span>
+        <h1><?= appName ?></h1>
+        <span class="ver-badge" id="authVersionBadge"><?= appVersion ?></span>
+      </div>
+      <p class="muted" data-i18n="auth_subtitle">Masuk dengan email terdaftar untuk mengakses buku keuangan.</p>
+
+      <div id="authStepEmail">
+        <label class="field-label" for="authEmailInput" data-i18n="email">Email</label>
+        <input id="authEmailInput" type="email" class="input" placeholder="nama@email.com" autocomplete="email" />
+        <button id="btnSendOtp" type="button" class="btn btn-primary full" data-i18n="send_otp">Kirim Kode OTP</button>
+      </div>
+
+      <div id="authStepOtp" class="hidden">
+        <p class="muted small" id="otpSentHint"></p>
+        <label class="field-label" for="authOtpInput" data-i18n="otp_code">Kode Verifikasi (6 Digit)</label>
+        <input id="authOtpInput" type="text" inputmode="numeric" maxlength="6" class="input otp-input" placeholder="000000" />
+        <button id="btnVerifyOtp" type="button" class="btn btn-primary full" data-i18n="verify_otp">Verifikasi &amp; Masuk</button>
+        <button id="btnBackEmail" type="button" class="btn btn-ghost full" data-i18n="change_email">Ganti Email</button>
+      </div>
+
+      <div id="authError" class="alert alert-error hidden"></div>
+
+      <div class="auth-footer">
+        <button id="btnAuthLang" type="button" class="btn btn-ghost small">ID / EN</button>
+        <button id="btnAuthTheme" type="button" class="btn btn-ghost small" data-i18n="toggle_theme">Tema</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN APP SHELL -->
+  <div id="appScreen" class="app-shell hidden">
+    <aside class="sidebar">
+      <div class="brand-row">
+        <span class="brand-dot"></span>
+        <span class="brand-title"><?= appName ?></span>
+      </div>
+      <div class="ver-badge side-ver" id="appVersionBadge"><?= appVersion ?></div>
+
+      <nav class="nav-list">
+        <button type="button" class="nav-item active" data-view="dashboard" data-i18n="nav_dashboard">Beranda</button>
+        <button type="button" class="nav-item" data-view="transactions" data-i18n="nav_transactions">Transaksi</button>
+        <button type="button" class="nav-item" data-view="reports" data-i18n="nav_reports">Laporan</button>
+        <button type="button" class="nav-item" data-view="settings" data-i18n="nav_settings">Pengaturan</button>
+        <button type="button" class="nav-item" data-view="users" data-i18n="nav_users">Akses &amp; User</button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="user-chip">
+          <strong id="sidebarUserName">-</strong>
+          <span id="sidebarUserRole" class="muted small">-</span>
+        </div>
+        <button id="btnLogout" type="button" class="btn btn-ghost full small" data-i18n="logout">Keluar</button>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h2 id="pageTitle" data-i18n="nav_dashboard">Beranda</h2>
+          <select id="monthSelect" class="input compact"></select>
+        </div>
+        <div class="topbar-right">
+          <span id="lockBadge" class="badge badge-warn hidden" data-i18n="book_locked">Buku Terkunci</span>
+          <button id="btnLang" type="button" class="btn btn-ghost small">ID / EN</button>
+          <button id="btnTheme" type="button" class="btn btn-ghost small" data-i18n="toggle_theme">Tema</button>
+          <button id="btnRefresh" type="button" class="btn btn-ghost small" data-i18n="refresh">Muat Ulang</button>
+        </div>
+      </header>
+
+      <div id="appToast" class="toast hidden"></div>
+
+      <!-- DASHBOARD -->
+      <section id="view-dashboard" class="view active">
+        <div class="kpi-grid">
+          <div class="card kpi">
+            <span class="muted small" data-i18n="kpi_income">Pemasukan Bulan Ini</span>
+            <strong id="kpiIncome" class="kpi-val text-ok">Rp 0,00</strong>
+          </div>
+          <div class="card kpi">
+            <span class="muted small" data-i18n="kpi_expense">Pengeluaran Bulan Ini</span>
+            <strong id="kpiExpense" class="kpi-val text-bad">Rp 0,00</strong>
+          </div>
+          <div class="card kpi">
+            <span class="muted small" data-i18n="kpi_net">Arus Kas Bersih</span>
+            <strong id="kpiNet" class="kpi-val">Rp 0,00</strong>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="accounts_title">Saldo Dompet</h3>
+          <div id="dashboardAccounts" class="accounts-grid"></div>
+        </div>
+      </section>
+
+      <!-- TRANSACTIONS -->
+      <section id="view-transactions" class="view hidden">
+        <div id="txFormCard" class="card">
+          <h3 id="txFormTitle" data-i18n="tx_add_title">Tambah Transaksi</h3>
+          <form id="txForm" class="form-grid">
+            <input type="hidden" id="txEditId" />
+            <div>
+              <label class="field-label" for="txDate" data-i18n="date">Tanggal</label>
+              <input id="txDate" type="date" class="input" required />
+            </div>
+            <div>
+              <label class="field-label" for="txType" data-i18n="type">Jenis</label>
+              <select id="txType" class="input">
+                <option value="expense" data-i18n="type_expense">Pengeluaran</option>
+                <option value="income" data-i18n="type_income">Pemasukan</option>
+                <option value="transfer" data-i18n="type_transfer">Mutasi / Transfer</option>
+              </select>
+            </div>
+            <div id="txCategoryWrap">
+              <label class="field-label" for="txCategory" data-i18n="category">Kategori</label>
+              <select id="txCategory" class="input"></select>
+            </div>
+            <div id="txFromWrap">
+              <label class="field-label" for="txFromAccount" data-i18n="from_account">Dari Dompet</label>
+              <select id="txFromAccount" class="input"></select>
+            </div>
+            <div id="txToWrap" class="hidden">
+              <label class="field-label" for="txToAccount" data-i18n="to_account">Ke Dompet</label>
+              <select id="txToAccount" class="input"></select>
+            </div>
+            <div>
+              <label class="field-label" for="txAmount" data-i18n="amount">Nominal</label>
+              <input id="txAmount" type="number" step="0.01" min="0.01" class="input" placeholder="0" required />
+            </div>
+            <div>
+              <label class="field-label" for="txParty" data-i18n="party_name">Pihak (opsional)</label>
+              <input id="txParty" type="text" class="input" placeholder="Nama pihak" />
+            </div>
+            <div>
+              <label class="field-label" for="txNote" data-i18n="note">Keterangan</label>
+              <input id="txNote" type="text" class="input" placeholder="Catatan singkat" />
+            </div>
+            <div class="form-actions full-col">
+              <button type="submit" id="btnSaveTx" class="btn btn-primary" data-i18n="save">Simpan</button>
+              <button type="button" id="btnCancelTxEdit" class="btn btn-ghost hidden" data-i18n="cancel">Batal</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="tx_list_title">Riwayat Transaksi Bulan Ini</h3>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th data-i18n="date">Tanggal</th>
+                  <th data-i18n="type">Jenis</th>
+                  <th data-i18n="category">Kategori</th>
+                  <th data-i18n="account">Dompet</th>
+                  <th data-i18n="note">Keterangan</th>
+                  <th class="right" data-i18n="amount">Nominal</th>
+                  <th data-i18n="actions">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="txTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- REPORTS -->
+      <section id="view-reports" class="view hidden">
+        <div class="card">
+          <div class="card-head">
+            <h3 data-i18n="annual_report_title">Rekap Arus Kas Tahunan</h3>
+            <button id="btnExportCsv" type="button" class="btn btn-ghost small" data-i18n="export_csv">Unduh CSV</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th data-i18n="month">Bulan</th>
+                  <th class="right" data-i18n="kpi_income">Pemasukan</th>
+                  <th class="right" data-i18n="kpi_expense">Pengeluaran</th>
+                  <th class="right" data-i18n="kpi_net">Arus Kas Bersih</th>
+                </tr>
+              </thead>
+              <tbody id="annualTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section id="view-settings" class="view hidden">
+        <div id="adminLockCard" class="card hidden">
+          <div class="card-head">
+            <h3 data-i18n="book_lock_title">Kunci Tahun Buku (Admin)</h3>
+            <button id="btnToggleLock" type="button" class="btn btn-primary small">Kunci / Buka</button>
+          </div>
+          <p class="muted small" data-i18n="book_lock_desc">Saat terkunci, semua perubahan transaksi dan master diblokir oleh server.</p>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="accounts_master_title">Master Dompet (Tanpa Batas)</h3>
+          <form id="accountForm" class="inline-form">
+            <input id="accName" class="input" placeholder="Nama dompet" required />
+            <select id="accGroup" class="input">
+              <option value="cash">Cash</option>
+              <option value="bank">Bank</option>
+              <option value="ewallet">E-Wallet</option>
+              <option value="debt">Debt</option>
+              <option value="receivable">Receivable</option>
+            </select>
+            <input id="accOpening" type="number" step="0.01" class="input" placeholder="Saldo awal" value="0" />
+            <button type="submit" class="btn btn-primary" data-i18n="add">Tambah</button>
+          </form>
+          <div id="settingsAccountsList" class="chip-list"></div>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="categories_master_title">Master Kategori (Tanpa Batas)</h3>
+          <form id="categoryForm" class="inline-form">
+            <input id="catName" class="input" placeholder="Nama kategori" required />
+            <select id="catType" class="input">
+              <option value="expense" data-i18n="type_expense">Pengeluaran</option>
+              <option value="income" data-i18n="type_income">Pemasukan</option>
+            </select>
+            <button type="submit" class="btn btn-primary" data-i18n="add">Tambah</button>
+          </form>
+          <div id="settingsCategoriesList" class="chip-list"></div>
+        </div>
+      </section>
+
+      <!-- USERS & ACCESS REQUESTS -->
+      <section id="view-users" class="view hidden">
+        <div id="adminUsersPanel" class="hidden">
+          <div class="card">
+            <h3 data-i18n="invite_user_title">Tambah User Baru (Konfirmasi Email OTP)</h3>
+            <form id="inviteForm" class="form-grid">
+              <input id="invEmail" type="email" class="input" placeholder="user@email.com" required />
+              <input id="invName" type="text" class="input" placeholder="Nama tampilan" required />
+              <div class="full-col">
+                <div class="field-label" data-i18n="permissions_label">Hak Akses (Checkbox)</div>
+                <div id="invitePermChecks" class="check-grid"></div>
+              </div>
+              <div class="full-col">
+                <button type="submit" class="btn btn-primary" data-i18n="send_invite">Kirim Undangan &amp; OTP</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <h3 data-i18n="users_list_title">Daftar User &amp; Edit Izin</h3>
+            <div id="usersListContainer"></div>
+          </div>
+        </div>
+
+        <div id="memberRequestPanel" class="card hidden">
+          <h3 data-i18n="request_access_title">Minta Akses Tambahan</h3>
+          <form id="accessReqForm" class="form-grid">
+            <div class="full-col">
+              <div id="reqPermChecks" class="check-grid"></div>
+            </div>
+            <div class="full-col">
+              <input id="reqReason" class="input" placeholder="Alasan permintaan akses" />
+            </div>
+            <div class="full-col">
+              <button type="submit" class="btn btn-primary" data-i18n="submit_request">Kirim Permintaan</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="access_requests_title">Riwayat Permintaan Akses</h3>
+          <div id="accessRequestsContainer"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <?!= include_('JS_I18n'); ?>
+  <?!= include_('JS_Auth'); ?>
+  <?!= include_('JS_App'); ?>
+</body>
+</html>
