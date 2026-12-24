@@ -1,959 +1,1658 @@
 <script>
-const APP_STATE = {
-  data: null,
-  annual: null,
-  currentView: 'dashboard',
-  selectedMonth: new Date().getMonth() + 1
-};
+/* =====================================================================
+ * Jurnal Keuangan v1.0.0.2.000 — JS_App.html (Full v6.1 Parity + 18 Req)
+ * ===================================================================== */
 
-function esc_(s) {
-  return String(s === null || s === undefined ? '' : s)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
+(function () {
+  'use strict';
 
-function fmtRp_(num) {
-  const n = Number(num || 0);
-  const abs = Math.abs(n).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return (n < 0 ? '-Rp ' : 'Rp ') + abs;
-}
+  const MONTHS_ID = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+  const MONTHS_EN = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const MONTHS_SHORT_ID = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+  const MONTHS_SHORT_EN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
-function toast_(msg) {
-  const el = document.getElementById('appToast');
-  el.textContent = msg;
-  el.classList.remove('hidden');
-  clearTimeout(window.__jkToastTimer);
-  window.__jkToastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
-}
+  const ALL_PERMS = [
+    'tx_view', 'tx_create', 'tx_edit', 'tx_delete', 'tx_own_only',
+    'report_view', 'report_export', 'budget_manage', 'master_manage',
+    'balance_adjust', 'backup_manage'
+  ];
 
-function loadingMsg_() {
-  return (typeof t_ === 'function') ? t_('loading_text') : 'Memuat...';
-}
+  const TONE_LABELS = { blue: 'Blue', emerald: 'Emerald', violet: 'Violet', amber: 'Amber' };
+  const TONE_ORDER = ['blue', 'emerald', 'violet', 'amber'];
 
-function hasPerm_(perm) {
-  const u = APP_STATE.data && APP_STATE.data.user;
-  if (!u) return false;
-  if (u.role === 'admin') return true;
-  return Boolean(u.permissions && u.permissions[perm]);
-}
-
-function isAdmin_() {
-  const u = APP_STATE.data && APP_STATE.data.user;
-  return Boolean(u && u.role === 'admin');
-}
-
-function accountName_(id) {
-  const list = (APP_STATE.data && APP_STATE.data.accounts) || [];
-  const found = list.find(a => a.accountId === id);
-  return found ? found.name : (id || '-');
-}
-
-function categoryName_(id) {
-  const list = (APP_STATE.data && APP_STATE.data.categories) || [];
-  const found = list.find(c => c.categoryId === id);
-  return found ? found.name : (id || '-');
-}
-
-function renderMonthSelect_() {
-  const sel = document.getElementById('monthSelect');
-  const months = t_('months');
-  sel.innerHTML = months.map((m, i) => `<option value="${i + 1}" ${i + 1 === APP_STATE.selectedMonth ? 'selected' : ''}>${esc_(m)}</option>`).join('');
-}
-
-function switchView_(view) {
-  APP_STATE.currentView = view;
-  document.querySelectorAll('.nav-item').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.view === view);
-  });
-  document.querySelectorAll('.view').forEach(sec => {
-    const active = sec.id === 'view-' + view;
-    sec.classList.toggle('hidden', !active);
-    sec.classList.toggle('active', active);
-  });
-  document.getElementById('pageTitle').textContent = t_('nav_' + view);
-
-  if (view === 'reports') loadAnnualReport_();
-  if (view === 'settings') loadUsersView_();
-}
-
-function renderDashboard_() {
-  const d = APP_STATE.data;
-  if (!d) return;
-  document.getElementById('kpiIncome').textContent = fmtRp_(d.summary.monthIncome);
-  document.getElementById('kpiExpense').textContent = fmtRp_(d.summary.monthExpense);
-  const netEl = document.getElementById('kpiNet');
-  netEl.textContent = fmtRp_(d.summary.netCashflow);
-  netEl.className = 'kpi-val ' + (d.summary.netCashflow >= 0 ? 'text-ok' : 'text-bad');
-
-  const wrap = document.getElementById('dashboardAccounts');
-  if (!d.accounts.length) {
-    wrap.innerHTML = `<p class="muted small">${currentLang === 'en' ? 'No accounts yet. Add them in Settings.' : 'Belum ada dompet. Tambahkan di menu Pengaturan.'}</p>`;
-    return;
-  }
-  wrap.innerHTML = d.accounts.map(a => {
-    const hasColor = Boolean(a.bgColor);
-    const style = hasColor
-      ? `background:${esc_(a.bgColor)};color:${esc_(a.fgColor || '#ffffff')};border:none;box-shadow:0 4px 14px rgba(15,23,42,0.14);`
-      : '';
-    const subStyle = hasColor ? `color:inherit;opacity:0.88;` : '';
-    return `
-      <div class="acc-card${hasColor ? ' has-color' : ''}" style="${style}">
-        <div class="muted small" style="${subStyle}">${esc_(a.name)} · ${esc_(a.group)}</div>
-        <strong>${fmtRp_(a.balance)}</strong>
-      </div>
-    `;
-  }).join('');
-}
-
-function renderBudgetGauges_() {
-  const d = APP_STATE.data;
-  const wrap = document.getElementById('dashboardBudgets');
-  if (!wrap || !d) return;
-
-  const expCats = (d.categories || []).filter(c => c.type === 'expense' && c.isActive);
-  const budMap = new Map((d.budgets || []).map(b => [b.categoryId, Number(b.amount || 0)]));
-  const spentMap = new Map();
-  (d.transactions || []).forEach(tx => {
-    if (tx.type === 'expense' && tx.categoryId) {
-      spentMap.set(tx.categoryId, (spentMap.get(tx.categoryId) || 0) + Number(tx.amount || 0));
+  /* Borderless SVG icons per tab (#13) */
+  const PAGE_META = {
+    beranda: {
+      titleId: 'Jurnal Keuangan', titleEn: 'Finance Journal',
+      svg: '<svg viewBox="0 0 512 512" fill="none"><rect x="88" y="252" width="88" height="136" rx="26" fill="#34a853"/><rect x="212" y="168" width="88" height="220" rx="26" fill="#fbbc05"/><rect x="336" y="84" width="88" height="304" rx="26" fill="#4285f4"/><rect x="60" y="388" width="392" height="40" rx="20" fill="#ea4335"/></svg>'
+    },
+    analitik: {
+      titleId: 'Analitik', titleEn: 'Analytics',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 19v-6"/><path d="M12 19V5"/><path d="M18 19v-9"/></svg>'
+    },
+    akun: {
+      titleId: 'Dompet', titleEn: 'Wallets',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M16 12h2"/><path d="M2 10h20"/></svg>'
+    },
+    riwayat: {
+      titleId: 'Riwayat', titleEn: 'History',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>'
+    },
+    setting: {
+      titleId: 'Pengaturan', titleEn: 'Settings',
+      svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>'
     }
-  });
+  };
 
-  const rows = expCats.map(c => ({
-    cat: c,
-    budget: budMap.get(c.categoryId) || 0,
-    spent: spentMap.get(c.categoryId) || 0
-  })).filter(x => x.budget > 0 || x.spent > 0);
+  const state = {
+    data: null,
+    user: null,
+    page: 'beranda',
+    year: new Date().getFullYear(),
+    month: new Date().getMonth() + 1,
+    yearsList: [],
+    annualData: null,
+    debtData: null,
+    analitikMode: 'monthly',
+    chartType: 'donut',
+    homeTxMode: 'today',
+    txFilter: 'all',
+    txSearch: '',
+    masked: localStorage.getItem('jk_masked') === '1',
+    style: localStorage.getItem('jk_v1_style') || 'glass',
+    theme: localStorage.getItem('jk_v1_theme') || 'light',
+    tone: localStorage.getItem('jk_v1_tone') || 'blue',
+    lang: localStorage.getItem('jk_v1_lang') || 'id',
+    profileName: localStorage.getItem('jk_profile_name') || '',
+    profilePhoto: localStorage.getItem('jk_profile_photo') || '',
+    notifications: [],
+    readNotifIds: JSON.parse(localStorage.getItem('jk_read_notifs') || '[]'),
+    lastSync: null,
+    confirmCb: null
+  };
 
-  if (!rows.length) {
-    wrap.innerHTML = `<p class="muted small">${currentLang === 'en' ? 'No monthly budgets set yet.' : 'Belum ada budget bulanan yang diatur.'}</p>`;
-    return;
+  window.APP_STATE = state;
+
+  /* ---------------- Helpers ---------------- */
+  function $(id) { return document.getElementById(id); }
+  function esc_(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function num_(v) { const n = Number(v); return isFinite(n) ? n : 0; }
+  function getLang_() { return (window.currentLang || state.lang || 'id') === 'en' ? 'en' : 'id'; }
+  function monthKey_(y, m) { return `${y}-${String(m).padStart(2, '0')}`; }
+  function monthLabel_(m, short) {
+    const en = getLang_() === 'en';
+    const arr = short ? (en ? MONTHS_SHORT_EN : MONTHS_SHORT_ID) : (en ? MONTHS_EN : MONTHS_ID);
+    return arr[Math.max(0, Math.min(11, m - 1))];
+  }
+  function fmtRp_(val, hideDec) {
+    const n = num_(val);
+    const s = Math.abs(n).toLocaleString('id-ID', { minimumFractionDigits: hideDec ? 0 : 2, maximumFractionDigits: hideDec ? 0 : 2 });
+    return (n < 0 ? '-Rp ' : 'Rp ') + s;
+  }
+  function fmtNum_(val) {
+    const n = num_(val);
+    return (n < 0 ? '-' : '') + Math.abs(n).toLocaleString('id-ID', { maximumFractionDigits: 0 });
+  }
+  function fmtMask_(val, hideDec) { return state.masked ? 'Rp ••••••' : fmtRp_(val, hideDec); }
+  function fmtNumMask_(val) { return state.masked ? '•••' : fmtNum_(val); }
+  function todayIso_() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  function normalizeDate_(v) { return v ? String(v).slice(0, 10) : ''; }
+  function formatDateHuman_(iso) {
+    const parts = normalizeDate_(iso).split('-');
+    if (parts.length !== 3) return iso;
+    return `${Number(parts[2])} ${monthLabel_(Number(parts[1]), false)} ${parts[0]}`;
   }
 
-  wrap.innerHTML = rows.map(r => {
-    const pct = r.budget > 0 ? Math.min(100, Math.round((r.spent / r.budget) * 100)) : 100;
-    const rawPct = r.budget > 0 ? Math.round((r.spent / r.budget) * 100) : 0;
-    const cls = r.budget > 0 && r.spent > r.budget ? 'over' : (rawPct >= 80 ? 'warn' : '');
-    return `
-      <div class="budget-row">
-        <div class="budget-meta">
-          <span><strong>${esc_(r.cat.name)}</strong> ${r.budget > 0 ? `<span class="muted small">(${rawPct}%)</span>` : ''}</span>
-          <span class="num small">${fmtRp_(r.spent)} / ${r.budget > 0 ? fmtRp_(r.budget) : '-'}</span>
-        </div>
-        <div class="budget-track"><div class="budget-fill ${cls}" style="width:${pct}%"></div></div>
-      </div>
-    `;
-  }).join('');
-}
-
-function renderAnnualChart_(monthsData) {
-  const svg = document.getElementById('annualBarChart');
-  if (!svg || !Array.isArray(monthsData)) return;
-  const labels = t_('months').map(m => m.slice(0, 3));
-  const maxVal = Math.max(1, ...monthsData.flatMap(m => [m.income, m.expense]));
-  const padL = 16, padR = 16, padT = 16, padB = 28;
-  const W = 720, H = 220;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
-  const groupW = plotW / 12;
-  const barW = Math.max(8, (groupW - 14) / 2);
-
-  let out = `<line x1="${padL}" y1="${padT + plotH}" x2="${W - padR}" y2="${padT + plotH}" stroke="var(--border)" stroke-width="1"/>`;
-  monthsData.forEach((m, i) => {
-    const gx = padL + i * groupW + 7;
-    const hInc = (m.income / maxVal) * plotH;
-    const hExp = (m.expense / maxVal) * plotH;
-    const yInc = padT + plotH - hInc;
-    const yExp = padT + plotH - hExp;
-    out += `<rect x="${gx}" y="${yInc}" width="${barW}" height="${Math.max(0, hInc)}" rx="4" fill="var(--ok)"><title>${esc_(labels[i])} ${esc_(t_('kpi_income'))}: ${fmtRp_(m.income)}</title></rect>`;
-    out += `<rect x="${gx + barW + 2}" y="${yExp}" width="${barW}" height="${Math.max(0, hExp)}" rx="4" fill="var(--bad)"><title>${esc_(labels[i])} ${esc_(t_('kpi_expense'))}: ${fmtRp_(m.expense)}</title></rect>`;
-    out += `<text x="${gx + barW + 1}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${esc_(labels[i])}</text>`;
-  });
-  svg.innerHTML = out;
-}
-
-function syncTxTypeFields_() {
-  const type = document.getElementById('txType').value;
-  document.getElementById('txCategoryWrap').classList.toggle('hidden', type === 'transfer');
-  document.getElementById('txFromWrap').classList.toggle('hidden', type === 'income');
-  document.getElementById('txToWrap').classList.toggle('hidden', type === 'expense');
-
-  const cats = ((APP_STATE.data && APP_STATE.data.categories) || []).filter(c => c.isActive && c.type === type);
-  document.getElementById('txCategory').innerHTML = cats.map(c => `<option value="${esc_(c.categoryId)}">${esc_(c.name)}</option>`).join('');
-}
-
-function renderTransactions_() {
-  const d = APP_STATE.data;
-  if (!d) return;
-  document.getElementById('txFormCard').classList.toggle('hidden', !hasPerm_('tx_create') && !document.getElementById('txEditId').value);
-
-  const accOpts = d.accounts.filter(a => a.isActive).map(a => `<option value="${esc_(a.accountId)}">${esc_(a.name)}</option>`).join('');
-  document.getElementById('txFromAccount').innerHTML = accOpts;
-  document.getElementById('txToAccount').innerHTML = accOpts;
-
-  const filterAccSel = document.getElementById('txFilterAccount');
-  if (filterAccSel) {
-    const prev = filterAccSel.value || 'all';
-    filterAccSel.innerHTML = `<option value="all">${esc_(t_('filter_all_accounts'))}</option>` + accOpts;
-    filterAccSel.value = prev;
+  function showLoading_(msg) {
+    const ov = $('loadingOverlay');
+    if (!ov) return;
+    if ($('loadingText')) $('loadingText').textContent = msg || (getLang_() === 'en' ? 'Loading...' : 'Memuat data...');
+    ov.classList.remove('hidden');
   }
-  syncTxTypeFields_();
-  renderFilteredTxRows_();
-}
-
-function renderFilteredTxRows_() {
-  const d = APP_STATE.data;
-  const tb = document.getElementById('txTableBody');
-  if (!d || !tb) return;
-
-  if (!hasPerm_('tx_view')) {
-    tb.innerHTML = `<tr><td colspan="7" class="muted">${currentLang === 'en' ? 'You do not have permission to view transactions.' : 'Anda belum memiliki izin melihat transaksi.'}</td></tr>`;
-    return;
+  function hideLoading_() {
+    const ov = $('loadingOverlay');
+    if (ov) ov.classList.add('hidden');
   }
 
-  const q = (document.getElementById('txSearch')?.value || '').trim().toLowerCase();
-  const fType = document.getElementById('txFilterType')?.value || 'all';
-  const fAcc = document.getElementById('txFilterAccount')?.value || 'all';
+  function toast_(msg, type) {
+    const el = $('appToast');
+    if (!el) return;
+    el.textContent = msg;
+    el.className = 'toast ' + (type === 'error' ? 'toast-error' : type === 'ok' ? 'toast-ok' : '');
+    clearTimeout(toast_._t);
+    toast_._t = setTimeout(() => el.classList.add('hidden'), 3000);
+  }
 
-  const list = (d.transactions || []).filter(tx => {
-    if (fType !== 'all' && tx.type !== fType) return false;
-    if (fAcc !== 'all' && tx.fromAccountId !== fAcc && tx.toAccountId !== fAcc) return false;
-    if (q) {
-      const hay = [tx.note, tx.partyName, categoryName_(tx.categoryId), accountName_(tx.fromAccountId), accountName_(tx.toAccountId)].join(' ').toLowerCase();
-      if (!hay.includes(q)) return false;
+  function setStatus_(online, text) {
+    if ($('connStatusDot')) $('connStatusDot').className = 'status-dot' + (online ? '' : ' offline');
+    if ($('connStatusText')) $('connStatusText').textContent = text || (online ? (getLang_() === 'en' ? 'Connected' : 'Terhubung') : 'Gangguan');
+    if ($('lastSyncText') && state.lastSync) {
+      const hh = String(state.lastSync.getHours()).padStart(2, '0');
+      const mm = String(state.lastSync.getMinutes()).padStart(2, '0');
+      $('lastSyncText').textContent = (getLang_() === 'en' ? 'Data ' : 'Data terakhir ') + `${hh}:${mm}`;
+    }
+  }
+
+  function callApi_(action, payload) {
+    const args = Array.isArray(payload) ? payload : (payload === undefined || payload === null ? [] : [payload]);
+    if (typeof window.apiCall_ === 'function') return window.apiCall_(action, args);
+    return Promise.reject(new Error('apiCall_ belum siap'));
+  }
+
+  function isAdmin_() {
+    const role = String((state.user && state.user.role) || '').toLowerCase();
+    return role === 'super_admin' || role === 'admin';
+  }
+  function isBookLocked_() {
+    return !!(state.data && (state.data.bookLocked || (state.data.settings && state.data.settings.book_locked === 'TRUE')));
+  }
+  function guardUnlocked_(featureName) {
+    if (isBookLocked_() && !isAdmin_()) {
+      showLockOverlay_(`Buku tahun ${state.year} sedang dikunci oleh Super Admin. ${featureName || 'Perubahan'} dinonaktifkan.`);
+      return false;
     }
     return true;
-  });
-
-  if (!list.length) {
-    tb.innerHTML = `<tr><td colspan="7" class="muted">${currentLang === 'en' ? 'No matching transactions.' : 'Tidak ada transaksi yang cocok.'}</td></tr>`;
-    return;
   }
-  const canEdit = hasPerm_('tx_edit');
-  const canDel = hasPerm_('tx_delete');
-  tb.innerHTML = list.map(tx => {
-    const accLabel = tx.type === 'expense'
-      ? accountName_(tx.fromAccountId)
-      : tx.type === 'income'
-        ? accountName_(tx.toAccountId)
-        : accountName_(tx.fromAccountId) + ' → ' + accountName_(tx.toAccountId);
-    const noteText = tx.partyName ? `${tx.partyName} — ${tx.note}` : tx.note;
-    return `
-      <tr>
-        <td>${esc_(tx.date)}</td>
-        <td>${esc_(t_('type_' + tx.type))}</td>
-        <td>${tx.type === 'transfer' ? '-' : esc_(categoryName_(tx.categoryId))}</td>
-        <td>${esc_(accLabel)}</td>
-        <td>${esc_(noteText)}</td>
-        <td class="right ${tx.type === 'income' ? 'text-ok' : tx.type === 'expense' ? 'text-bad' : ''}">${fmtRp_(tx.amount)}</td>
-        <td>
-          ${canEdit ? `<button type="button" class="btn btn-ghost small" onclick="startEditTx_('${esc_(tx.txId)}')">Edit</button>` : ''}
-          ${canDel ? `<button type="button" class="btn btn-danger small" onclick="deleteTx_('${esc_(tx.txId)}')">×</button>` : ''}
-        </td>
-      </tr>
-    `;
-  }).join('');
-}
-
-window.startEditTx_ = function (txId) {
-  const tx = (APP_STATE.data.transactions || []).find(x => x.txId === txId);
-  if (!tx) return;
-  document.getElementById('txFormCard').classList.remove('hidden');
-  document.getElementById('txFormTitle').textContent = t_('tx_edit_title');
-  document.getElementById('txEditId').value = tx.txId;
-  document.getElementById('txDate').value = tx.date;
-  document.getElementById('txType').value = tx.type;
-  syncTxTypeFields_();
-  if (tx.categoryId) document.getElementById('txCategory').value = tx.categoryId;
-  if (tx.fromAccountId) document.getElementById('txFromAccount').value = tx.fromAccountId;
-  if (tx.toAccountId) document.getElementById('txToAccount').value = tx.toAccountId;
-  document.getElementById('txAmount').value = tx.amount;
-  document.getElementById('txParty').value = tx.partyName || '';
-  document.getElementById('txNote').value = tx.note || '';
-  document.getElementById('btnCancelTxEdit').classList.remove('hidden');
-};
-
-function resetTxForm_() {
-  document.getElementById('txForm').reset();
-  document.getElementById('txEditId').value = '';
-  document.getElementById('txFormTitle').textContent = t_('tx_add_title');
-  document.getElementById('txDate').value = new Date().toISOString().slice(0, 10);
-  document.getElementById('btnCancelTxEdit').classList.add('hidden');
-  syncTxTypeFields_();
-}
-
-window.deleteTx_ = async function (txId) {
-  const ok = confirm(currentLang === 'en' ? 'Delete this transaction?' : 'Hapus transaksi ini?');
-  if (!ok) return;
-  try {
-    await apiCall_('deleteTransaction', [txId]);
-    toast_(currentLang === 'en' ? 'Transaction deleted.' : 'Transaksi dihapus.');
-    await window.bootApp();
-  } catch (e) { toast_(e.message); }
-};
-
-async function loadAnnualReport_() {
-  const tb = document.getElementById('annualTableBody');
-  const exportBtn = document.getElementById('btnExportCsv');
-  exportBtn.classList.toggle('hidden', !hasPerm_('report_export'));
-  const pdfBtn = document.getElementById('btnExportPdf');
-  if (pdfBtn) pdfBtn.classList.toggle('hidden', !hasPerm_('report_export'));
-  if (!hasPerm_('report_view')) {
-    tb.innerHTML = `<tr><td colspan="4" class="muted">${currentLang === 'en' ? 'Missing permission: report_view' : 'Izin lihat laporan belum aktif.'}</td></tr>`;
-    return;
+  function showLockOverlay_(msg) {
+    if ($('lockOverlayMsg')) $('lockOverlayMsg').textContent = msg || 'Fitur ini sedang dikunci oleh Super Admin.';
+    openSheet_('lockOverlay');
   }
-  try {
-    const atb = document.getElementById('annualTableBody');
-    if (atb) atb.innerHTML = `<tr><td colspan="4" class="muted small">${esc_(loadingMsg_())}</td></tr>`;
-    const res = await apiCall_('getAnnualSummary', [Number(APP_STATE.data.settings.book_year) || new Date().getFullYear()]);
-    APP_STATE.annual = res;
-    renderAnnualChart_(res.months);
-    const months = t_('months');
-    tb.innerHTML = res.months.map(m => `
-      <tr>
-        <td>${esc_(months[m.month - 1])}</td>
-        <td class="right text-ok">${fmtRp_(m.income)}</td>
-        <td class="right text-bad">${fmtRp_(m.expense)}</td>
-        <td class="right ${m.net >= 0 ? 'text-ok' : 'text-bad'}">${fmtRp_(m.net)}</td>
-      </tr>
-    `).join('');
-    loadDebtLedger_();
-  } catch (e) { toast_(e.message); }
-}
 
-async function loadDebtLedger_() {
-  const recTb = document.getElementById('receivableTableBody');
-  const debtTb = document.getElementById('debtTableBody');
-  const recTotEl = document.getElementById('receivableTotal');
-  const debtTotEl = document.getElementById('debtTotal');
-  if (!recTb || !debtTb || !hasPerm_('report_view')) return;
+  /* ---- Schema Accessors ---- */
+  function accId_(a) { return a ? String(a.accountId || a.account_id || a.id || '') : ''; }
+  function accBg_(a) { return (a && (a.bgColor || a.color)) || '#2563eb'; }
+  function accFg_(a) { return (a && a.fgColor) || '#ffffff'; }
+  function catId_(c) { return c ? String(c.categoryId || c.category_id || c.id || '') : ''; }
+  function catBg_(c) { return (c && (c.bgColor || c.color)) || '#64748b'; }
+  function catFg_(c) { return (c && c.fgColor) || '#ffffff'; }
+  function txId_(t) { return t ? String(t.txId || t.tx_id || t.id || '') : ''; }
+  function txCatId_(t) { return t ? String(t.categoryId || t.category_id || '') : ''; }
+  function txFromId_(t) { return t ? String(t.fromAccountId || t.from_account_id || '') : ''; }
+  function txToId_(t) { return t ? String(t.toAccountId || t.to_account_id || '') : ''; }
+  function txParty_(t) { return t ? String(t.partyName || t.party_name || '') : ''; }
 
-  const loadingTxt = (typeof loadingMsg_ === 'function') ? loadingMsg_() : 'Memuat...';
-  recTb.innerHTML = `<tr><td colspan="5" class="muted small">${esc_(loadingTxt)}</td></tr>`;
-  debtTb.innerHTML = `<tr><td colspan="5" class="muted small">${esc_(loadingTxt)}</td></tr>`;
-  if (recTotEl) recTotEl.textContent = '...';
-  if (debtTotEl) debtTotEl.textContent = '...';
+  function getAccounts_() { return (state.data && Array.isArray(state.data.accounts)) ? state.data.accounts : []; }
+  function getCategories_() { return (state.data && Array.isArray(state.data.categories)) ? state.data.categories : []; }
+  function getBudgets_() { return (state.data && Array.isArray(state.data.budgets)) ? state.data.budgets : []; }
+  function getTransactions_() { return (state.data && Array.isArray(state.data.transactions)) ? state.data.transactions : []; }
+  function findAccount_(id) { return getAccounts_().find(a => accId_(a) === String(id)); }
+  function findCategory_(id) { return getCategories_().find(c => catId_(c) === String(id)); }
 
-  try {
-    const res = await apiCall_('getDebtLedger', []);
-    const recs = res.receivables || [];
-    const debts = res.debts || [];
-    const renderRows = (list) => list.length
-      ? list.map(x => `<tr>
-          <td>${esc_(x.party)}</td>
-          <td class="right">${fmtRp_(x.opening)}</td>
-          <td class="right">${fmtRp_(x.added)}</td>
-          <td class="right">${fmtRp_(x.repaid)}</td>
-          <td class="right"><strong>${fmtRp_(x.balance)}</strong></td>
-        </tr>`).join('')
-      : `<tr><td colspan="5" class="muted small">-</td></tr>`;
-    recTb.innerHTML = renderRows(recs);
-    debtTb.innerHTML = renderRows(debts);
-
-    const sumRec = recs.reduce((acc, x) => acc + Number(x.balance || 0), 0);
-    const sumDebt = debts.reduce((acc, x) => acc + Number(x.balance || 0), 0);
-    if (recTotEl) recTotEl.textContent = fmtRp_(sumRec);
-    if (debtTotEl) debtTotEl.textContent = fmtRp_(sumDebt);
-  } catch (e) {
-    recTb.innerHTML = `<tr><td colspan="5" class="muted small">-</td></tr>`;
-    debtTb.innerHTML = `<tr><td colspan="5" class="muted small">-</td></tr>`;
-    if (recTotEl) recTotEl.textContent = '-';
-    if (debtTotEl) debtTotEl.textContent = '-';
-    toast_(e.message);
+  function pillHtml_(label, bg, fg) {
+    return `<span class="pill-tag" style="background:${esc_(bg)};color:${esc_(fg)};">${esc_(label)}</span>`;
   }
-}
 
-function renderSettings_() {
-  const d = APP_STATE.data;
-  if (!d) return;
-  document.getElementById('adminLockCard').classList.toggle('hidden', !isAdmin_());
-  const locked = d.settings.book_locked === 'true';
-  document.getElementById('lockBadge').classList.toggle('hidden', !locked);
-  document.getElementById('btnToggleLock').textContent = locked
-    ? (currentLang === 'en' ? 'Unlock Book' : 'Buka Kunci Buku')
-    : (currentLang === 'en' ? 'Lock Book' : 'Kunci Buku');
+  /* ---------------- Visual Preferences ---------------- */
+  function applyVisualPrefs_() {
+    let resolved = state.theme;
+    if (resolved === 'system') resolved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', resolved);
+    document.documentElement.setAttribute('data-tone', state.tone);
+    document.documentElement.setAttribute('data-style', state.style);
+    document.documentElement.setAttribute('lang', getLang_());
 
-  const canMaster = hasPerm_('master_manage');
-  document.getElementById('accountForm').classList.toggle('hidden', !canMaster);
-  document.getElementById('categoryForm').classList.toggle('hidden', !canMaster);
+    if ($('currentThemeSummary')) {
+      $('currentThemeSummary').textContent = `${state.style === 'glass' ? 'Liquid Glass' : 'Classic'} · ${state.theme} · ${TONE_LABELS[state.tone] || 'Blue'}`;
+    }
+    if ($('currentLangSummary')) $('currentLangSummary').textContent = getLang_() === 'en' ? 'English' : 'Bahasa Indonesia';
+    if ($('authToneLabel')) $('authToneLabel').textContent = TONE_LABELS[state.tone] || 'Blue';
 
-  document.getElementById('settingsAccountsList').innerHTML = d.accounts.map(a => `
-    <div class="master-item">
-      <div class="master-item-info">
-        <span class="color-swatch" style="background:${esc_(a.bgColor)};"></span>
-        <div>
-          <strong>${esc_(a.name)}</strong>
-          <div class="muted small">${esc_(a.group)} · ${fmtRp_(a.openingBalance)}</div>
-        </div>
-      </div>
-      ${canMaster ? `<button type="button" class="btn btn-ghost small" onclick="startEditAccount_('${esc_(a.accountId)}')">Edit</button>` : ''}
-    </div>
-  `).join('');
-
-  document.getElementById('settingsCategoriesList').innerHTML = d.categories.map(c => `
-    <div class="master-item">
-      <div class="master-item-info">
-        <span class="color-swatch" style="background:${esc_(c.bgColor)};"></span>
-        <div>
-          <strong>${esc_(c.name)}</strong>
-          <div class="muted small">${esc_(t_('type_' + c.type))}</div>
-        </div>
-      </div>
-      ${canMaster ? `<button type="button" class="btn btn-ghost small" onclick="startEditCategory_('${esc_(c.categoryId)}')">Edit</button>` : ''}
-    </div>
-  `).join('');
-
-  const canBudget = hasPerm_('budget_manage');
-  document.getElementById('budgetSettingsCard').classList.toggle('hidden', !canBudget);
-  if (canBudget) {
-    const budMap = new Map((d.budgets || []).map(b => [b.categoryId, Number(b.amount || 0)]));
-    const expCats = d.categories.filter(c => c.type === 'expense' && c.isActive);
-    document.getElementById('settingsBudgetsList').innerHTML = expCats.map(c => `
-      <div class="budget-edit-item">
-        <label class="field-label" style="margin:0;">${esc_(c.name)}</label>
-        <div style="display:flex;gap:6px;">
-          <input type="number" step="0.01" min="0" class="input" id="budIn_${esc_(c.categoryId)}" value="${budMap.get(c.categoryId) || 0}" />
-          <button type="button" class="btn btn-primary small" onclick="saveCatBudget_('${esc_(c.categoryId)}')">${esc_(t_('save'))}</button>
-        </div>
-      </div>
-    `).join('');
+    document.querySelectorAll('#styleChoiceGroup [data-set-style]').forEach(b => b.classList.toggle('active', b.dataset.setStyle === state.style));
+    document.querySelectorAll('#themeChoiceGroup [data-set-theme]').forEach(b => b.classList.toggle('active', b.dataset.setTheme === state.theme));
+    document.querySelectorAll('#toneChoiceGroup [data-set-tone]').forEach(b => b.classList.toggle('active', b.dataset.setTone === state.tone));
+    document.querySelectorAll('#langChoiceGroup [data-set-lang]').forEach(b => b.classList.toggle('active', b.dataset.setLang === getLang_()));
   }
-}
 
-window.startEditAccount_ = function (id) {
-  const a = (APP_STATE.data.accounts || []).find(x => x.accountId === id);
-  if (!a) return;
-  document.getElementById('accEditId').value = a.accountId;
-  document.getElementById('accName').value = a.name;
-  document.getElementById('accGroup').value = a.group;
-  document.getElementById('accOpening').value = a.openingBalance;
-  document.getElementById('accBg').value = /^#[0-9a-f]{6}$/i.test(a.bgColor) ? a.bgColor : '#e2e8f0';
-  document.getElementById('accFg').value = /^#[0-9a-f]{6}$/i.test(a.fgColor) ? a.fgColor : '#0f172a';
-  document.getElementById('btnSaveAcc').textContent = t_('save');
-  document.getElementById('btnCancelAccEdit').classList.remove('hidden');
-};
+  function setLang_(lang) {
+    state.lang = lang === 'en' ? 'en' : 'id';
+    localStorage.setItem('jk_v1_lang', state.lang);
+    window.currentLang = state.lang;
+    if (typeof window.applyI18n_ === 'function') window.applyI18n_(state.lang);
+    applyVisualPrefs_();
+    updateHeader_();
+    renderAll_();
+  }
 
-window.startEditCategory_ = function (id) {
-  const c = (APP_STATE.data.categories || []).find(x => x.categoryId === id);
-  if (!c) return;
-  document.getElementById('catEditId').value = c.categoryId;
-  document.getElementById('catName').value = c.name;
-  document.getElementById('catType').value = c.type;
-  document.getElementById('catBg').value = /^#[0-9a-f]{6}$/i.test(c.bgColor) ? c.bgColor : '#e2e8f0';
-  document.getElementById('catFg').value = /^#[0-9a-f]{6}$/i.test(c.fgColor) ? c.fgColor : '#0f172a';
-  document.getElementById('btnSaveCat').textContent = t_('save');
-  document.getElementById('btnCancelCatEdit').classList.remove('hidden');
-};
+  /* ---------------- Sheets ---------------- */
+  function openSheet_(id) {
+    const el = $(id); if (!el) return;
+    el.classList.remove('hidden'); el.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+  }
+  function closeSheet_(id) {
+    const el = $(id); if (!el) return;
+    el.classList.add('hidden'); el.setAttribute('aria-hidden', 'true');
+    if (!document.querySelector('.sheet-backdrop:not(.hidden)')) document.body.style.overflow = '';
+  }
+  function confirmAction_(title, message, okLabel, onConfirm) {
+    if ($('confirmTitle')) $('confirmTitle').textContent = title || 'Konfirmasi';
+    if ($('confirmMessage')) $('confirmMessage').textContent = message || '';
+    if ($('btnConfirmOk')) $('btnConfirmOk').textContent = okLabel || 'Ya, Lanjutkan';
+    state.confirmCb = onConfirm;
+    openSheet_('confirmModal');
+  }
 
-window.saveCatBudget_ = async function (categoryId) {
-  const el = document.getElementById('budIn_' + categoryId);
-  if (!el) return;
-  const year = Number(APP_STATE.data.settings.book_year) || new Date().getFullYear();
-  try {
-    await apiCall_('saveBudget', [year, APP_STATE.selectedMonth, categoryId, Number(el.value || 0)]);
-    toast_(currentLang === 'en' ? 'Budget saved.' : 'Budget disimpan.');
-    await window.bootApp();
-  } catch (err) { toast_(err.message); }
-};
+  /* ---------------- Header & Nav ---------------- */
+  function updateHeader_() {
+    const meta = PAGE_META[state.page] || PAGE_META.beranda;
+    if ($('headerIcon')) $('headerIcon').innerHTML = meta.svg;
+    if ($('headerTitle')) $('headerTitle').textContent = getLang_() === 'en' ? meta.titleEn : meta.titleId;
+  }
 
-function renderPermCheckboxes_(containerId, prefix, selectedMap) {
-  const el = document.getElementById(containerId);
-  el.innerHTML = JK_PERM_KEYS.map(k => {
-    const checked = selectedMap && selectedMap[k] ? 'checked' : '';
-    return `<label class="check-item"><input type="checkbox" data-perm="${k}" id="${prefix}_${k}" ${checked} /><span>${esc_(t_('perm_' + k))}</span></label>`;
-  }).join('');
-}
+  function switchPage_(page) {
+    if (!page) return;
+    state.page = page;
+    document.querySelectorAll('.page').forEach(sec => {
+      const active = sec.id === 'page-' + page;
+      sec.classList.toggle('hidden', !active);
+      sec.classList.toggle('active', active);
+    });
+    document.querySelectorAll('.bnav-item').forEach(btn => btn.classList.toggle('active', btn.dataset.page === page));
+    if ($('fabAdd')) $('fabAdd').classList.toggle('hidden', page !== 'beranda');
+    if ($('notifPanel')) $('notifPanel').classList.add('hidden');
+    updateHeader_();
+    updateNavIndicator_();
 
-function readPermCheckboxes_(containerEl) {
-  const out = {};
-  JK_PERM_KEYS.forEach(k => {
-    const box = containerEl.querySelector(`input[data-perm="${k}"]`);
-    out[k] = Boolean(box && box.checked);
-  });
-  return out;
-}
+    if (page === 'analitik') {
+      if (state.analitikMode === 'annual') loadAnnualSummary_();
+      loadDebtLedger_();
+    }
+    if (page === 'setting') {
+      renderSettings_();
+      if (isAdmin_()) loadAdminUsers_();
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 
-function renderAccountCheckboxes_(containerId, prefix, selectedIds) {
-  const el = document.getElementById(containerId);
-  if (!el) return;
-  const accounts = (APP_STATE.data && APP_STATE.data.accounts) || [];
-  const picked = new Set(Array.isArray(selectedIds) ? selectedIds : []);
-  el.innerHTML = accounts.map(a =>
-    `<label class="check-item"><input type="checkbox" data-acc="${esc_(a.accountId)}" id="${prefix}_${esc_(a.accountId)}" ${picked.has(a.accountId) ? 'checked' : ''} /><span>${esc_(a.name)}</span></label>`
-  ).join('');
-}
+  function updateNavIndicator_() {
+    const ind = $('bnavIndicator'), active = document.querySelector('.bnav-item.active'), pill = document.querySelector('.bnav-pill');
+    if (!ind || !active || !pill) return;
+    const pRect = pill.getBoundingClientRect(), aRect = active.getBoundingClientRect();
+    ind.style.width = aRect.width + 'px';
+    ind.style.transform = `translateX(${aRect.left - pRect.left}px)`;
+  }
 
-function readAccountCheckboxes_(containerEl) {
-  if (!containerEl) return [];
-  return Array.from(containerEl.querySelectorAll('input[data-acc]:checked')).map(b => b.getAttribute('data-acc'));
-}
+  /* ---------------- Notifications (#16) ---------------- */
+  function buildNotifications_() {
+    const items = [];
+    if (isBookLocked_()) {
+      items.push({ id: `lock-${state.year}`, text: `Buku tahun ${state.year} sedang dikunci oleh Admin.`, time: 'Status Sistem' });
+    }
+    const bStats = getBudgetStats_();
+    bStats.rows.forEach(r => {
+      if (r.over) {
+        items.push({ id: `over-${state.year}-${state.month}-${r.categoryId}`, text: `Budget "${r.name}" melebihi batas (${r.pct}%).`, time: monthLabel_(state.month, false) });
+      }
+    });
+    if (state.pendingReqCount > 0 && isAdmin_()) {
+      items.push({ id: `req-${state.pendingReqCount}`, text: `Ada ${state.pendingReqCount} permintaan akses menunggu persetujuan.`, time: 'Akses User' });
+    }
+    if (!items.length) {
+      items.push({ id: `ok-${state.year}-${state.month}`, text: `Semua data buku ${state.year} sinkron dan aman.`, time: 'Baru saja' });
+    }
+    state.notifications = items;
+    renderNotifications_();
+  }
 
-async function loadUsersView_() {
-  const admin = isAdmin_();
-  document.getElementById('adminUsersPanel').classList.toggle('hidden', !admin);
-  document.getElementById('memberRequestPanel').classList.toggle('hidden', admin);
-  const rCard = document.getElementById('rolloverCard');
-  if (rCard) rCard.classList.toggle('hidden', !admin);
-  if (admin) loadBookYears_();
+  function renderNotifications_() {
+    const unread = state.notifications.filter(n => !state.readNotifIds.includes(n.id));
+    if ($('notifBadge')) $('notifBadge').classList.toggle('hidden', unread.length === 0);
+    const list = $('notifList');
+    if (!list) return;
+    list.innerHTML = state.notifications.map(n => {
+      const isUnread = !state.readNotifIds.includes(n.id);
+      return `<div class="notif-item ${isUnread ? 'unread' : ''}"><strong>${esc_(n.text)}</strong><span class="n-time">${esc_(n.time)}</span></div>`;
+    }).join('');
+  }
 
-  if (admin) {
-    renderPermCheckboxes_('invitePermChecks', 'inv', { tx_view: true, tx_create: true });
-    renderAccountCheckboxes_('inviteAccChecks', 'invAcc', []);
+  /* ---------------- Data Loading ---------------- */
+  async function loadBootstrap_(silent) {
+    if (!silent) showLoading_(getLang_() === 'en' ? 'Loading ledger...' : 'Memuat data...');
     try {
-    const ulc = document.getElementById('usersListContainer');
-    const arc = document.getElementById('accessRequestsContainer');
-    if (ulc) ulc.innerHTML = `<div class="muted small">${esc_(loadingMsg_())}</div>`;
-    if (arc) arc.innerHTML = `<div class="muted small">${esc_(loadingMsg_())}</div>`;
-      const users = await apiCall_('listUsers', []);
-      const allAccounts = (APP_STATE.data && APP_STATE.data.accounts) || [];
-      document.getElementById('usersListContainer').innerHTML = users.map(u => {
-        const pickedAcc = new Set(u.allowedAccounts || []);
-        const checks = u.role === 'admin'
-          ? `<span class="badge badge-ok">Super Admin (Full Access)</span>`
-          : `<div class="field-label" style="margin-top:6px;">${esc_(t_('permissions_label'))}</div>
-            <div class="check-grid" id="uPerms_${esc_(u.userId)}">` +
-              JK_PERM_KEYS.map(k => `<label class="check-item"><input type="checkbox" data-perm="${k}" ${u.permissions[k] ? 'checked' : ''} /><span>${esc_(t_('perm_' + k))}</span></label>`).join('') +
-            `</div>
-            <div class="field-label" style="margin-top:10px;">${esc_(t_('allowed_accounts_label'))}</div>
-            <div class="check-grid" id="uAccs_${esc_(u.userId)}">` +
-              allAccounts.map(a => `<label class="check-item"><input type="checkbox" data-acc="${esc_(a.accountId)}" ${pickedAcc.has(a.accountId) ? 'checked' : ''} /><span>${esc_(a.name)}</span></label>`).join('') +
-            `</div>
-            <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary small" onclick="saveUserPerms_('${esc_(u.userId)}')">${esc_(t_('save'))}</button>
-              <button type="button" class="btn btn-ghost small" onclick="toggleUserStatus_('${esc_(u.userId)}','${u.status === 'disabled' ? 'active' : 'disabled'}')">${u.status === 'disabled' ? 'Enable' : 'Disable'}</button>
-            </div>`;
-        return `
-          <div class="user-row-card">
-            <div class="card-head">
-              <div><strong>${esc_(u.displayName)}</strong> <span class="muted small">(${esc_(u.email)})</span></div>
-              <span class="badge ${u.status === 'active' ? 'badge-ok' : 'badge-warn'}">${esc_(u.status)}</span>
-            </div>
-            ${checks}
-          </div>
-        `;
-      }).join('');
-    } catch (e) { toast_(e.message); }
-  } else {
-    renderPermCheckboxes_('reqPermChecks', 'req', {});
+      const data = await callApi_('getBootstrapData', [state.year, state.month]);
+      state.data = data || {};
+      if (data && data.user) state.user = data.user;
+      if (data && data.activeYear) state.year = Number(data.activeYear) || state.year;
+      state.lastSync = new Date();
+      setStatus_(true);
+      renderAll_();
+      buildNotifications_();
+      if (state.page === 'analitik') {
+        if (state.analitikMode === 'annual') loadAnnualSummary_();
+        loadDebtLedger_();
+      }
+      if (isAdmin_()) loadAdminUsers_(true);
+      loadBookYears_();
+    } catch (err) {
+      setStatus_(false, 'Gagal muat');
+      if (!silent) toast_(err.message || String(err), 'error');
+    } finally {
+      hideLoading_();
+    }
   }
 
-  try {
-    const reqs = await apiCall_('listAccessRequests', []);
-    const wrap = document.getElementById('accessRequestsContainer');
-    if (!reqs.length) {
-      wrap.innerHTML = `<p class="muted small">${currentLang === 'en' ? 'No access requests.' : 'Belum ada permintaan akses.'}</p>`;
+  async function loadBookYears_() {
+    try {
+      const res = await callApi_('listBookYears', []);
+      state.yearsList = Array.isArray(res) ? res : (res && Array.isArray(res.years) ? res.years : []);
+      const active = state.yearsList.find(y => y.active || y.isActive);
+      if (active && active.year) state.year = Number(active.year);
+      renderYearLabels_();
+    } catch (e) {}
+  }
+
+  async function loadAnnualSummary_() {
+    showLoading_('Memuat rekap tahunan...');
+    try {
+      state.annualData = (await callApi_('getAnnualSummary', [state.year])) || {};
+      renderAnnual_();
+    } catch (err) { toast_(err.message || String(err), 'error'); }
+    finally { hideLoading_(); }
+  }
+
+  async function loadDebtLedger_() {
+    try {
+      state.debtData = (await callApi_('getDebtLedger', [])) || {};
+      renderDebtLedger_();
+    } catch (err) {
+      if ($('receivableBody')) $('receivableBody').innerHTML = `<tr><td colspan="5" class="text-bad center">${esc_(err.message || err)}</td></tr>`;
+    }
+  }
+
+  async function loadAdminUsers_(quiet) {
+    if (!isAdmin_()) return;
+    try {
+      const [uRes, rRes] = await Promise.all([callApi_('listUsers', []), callApi_('listAccessRequests', [])]);
+      const users = Array.isArray(uRes) ? uRes : (uRes && uRes.users) || [];
+      const reqs = Array.isArray(rRes) ? rRes : (rRes && rRes.requests) || [];
+      state.pendingReqCount = reqs.filter(r => r.status === 'pending').length;
+      renderAdminUsers_(users);
+      renderAdminRequests_(reqs);
+      buildNotifications_();
+    } catch (err) { if (!quiet) toast_(err.message || String(err), 'error'); }
+  }
+
+  /* ---------------- Budget & Summary Helpers ---------------- */
+  function getMonthSummary_() {
+    const d = state.data || {};
+    if (d.summary) {
+      return {
+        income: num_(d.summary.monthIncome || d.summary.income),
+        expense: num_(d.summary.monthExpense || d.summary.expense),
+        net: num_(d.summary.netCashflow != null ? d.summary.netCashflow : (num_(d.summary.monthIncome) - num_(d.summary.monthExpense)))
+      };
+    }
+    let income = 0, expense = 0;
+    getTransactions_().forEach(t => { if (t.type === 'income') income += num_(t.amount); if (t.type === 'expense') expense += num_(t.amount); });
+    return { income, expense, net: income - expense };
+  }
+
+  function getBudgetStats_() {
+    const spentByCat = {};
+    getTransactions_().forEach(t => {
+      if (t.type === 'expense') {
+        const cid = txCatId_(t);
+        spentByCat[cid] = (spentByCat[cid] || 0) + num_(t.amount);
+      }
+    });
+    const rows = [];
+    let totalBudget = 0, totalSpent = 0;
+    getBudgets_().forEach(b => {
+      if (b.year && Number(b.year) !== state.year) return;
+      if (b.month && Number(b.month) !== state.month) return;
+      const limit = num_(b.amount || b.budget || b.limit);
+      if (limit <= 0) return;
+      const cid = String(b.categoryId || b.category_id || '');
+      const cat = findCategory_(cid);
+      const spent = spentByCat[cid] || 0;
+      totalBudget += limit; totalSpent += spent;
+      rows.push({ categoryId: cid, name: cat ? cat.name : cid, bg: catBg_(cat), fg: catFg_(cat), limit, spent, pct: Math.round((spent / limit) * 100), over: spent > limit });
+    });
+    rows.sort((a, b) => b.pct - a.pct);
+    return { rows, totalBudget, totalSpent };
+  }
+
+  /* ---------------- Rendering ---------------- */
+  function renderAll_() {
+    updateHeader_();
+    renderYearLabels_();
+    renderPeriodLabels_();
+    renderBeranda_();
+    renderWallets_();
+    renderAnalitikMonthly_();
+    renderAnnual_();
+    renderDebtLedger_();
+    renderRiwayat_();
+    renderSettings_();
+    updateEyeIcon_();
+    updateNavIndicator_();
+  }
+
+  function renderYearLabels_() {
+    if ($('activeYearLabel')) $('activeYearLabel').textContent = String(state.year);
+    if ($('settingBookYearInfo')) $('settingBookYearInfo').textContent = `Buku ${state.year}`;
+    if ($('rolloverYearInput') && !$('rolloverYearInput').value) $('rolloverYearInput').value = String(state.year + 1);
+  }
+  function renderPeriodLabels_() {
+    const lbl = `${monthLabel_(state.month, false)} ${state.year}`;
+    if ($('heroPeriodLabel')) $('heroPeriodLabel').textContent = lbl;
+    if ($('analitikPeriodLabel')) $('analitikPeriodLabel').textContent = `${monthLabel_(state.month, true)} ${state.year}`;
+    if ($('riwayatPeriodLabel')) $('riwayatPeriodLabel').textContent = monthLabel_(state.month, false);
+  }
+  function updateEyeIcon_() {
+    if ($('eyeIconOpen')) $('eyeIconOpen').classList.toggle('hidden', state.masked);
+    if ($('eyeIconClosed')) $('eyeIconClosed').classList.toggle('hidden', !state.masked);
+  }
+
+  /* ---- Banking-style Transaction Row (colored pills!) (#6, #10) ---- */
+  function renderTxRowHtml_(tx) {
+    const id = txId_(tx);
+    const cat = findCategory_(txCatId_(tx));
+    const fromAcc = findAccount_(txFromId_(tx));
+    const toAcc = findAccount_(txToId_(tx));
+    const isInc = tx.type === 'income';
+    const isTrf = tx.type === 'transfer';
+
+    let pills = '';
+    if (isTrf) {
+      pills = `${pillHtml_(fromAcc ? fromAcc.name : '-', accBg_(fromAcc), accFg_(fromAcc))}<span class="pill-arrow">→</span>${pillHtml_(toAcc ? toAcc.name : '-', accBg_(toAcc), accFg_(toAcc))}`;
+    } else {
+      pills = `${pillHtml_(cat ? cat.name : tx.type, catBg_(cat), catFg_(cat))}${fromAcc ? pillHtml_(fromAcc.name, accBg_(fromAcc), accFg_(fromAcc)) : ''}`;
+    }
+
+    const noteLine = [txParty_(tx), tx.note].filter(Boolean).join(' · ') || '-';
+    const amtClass = isInc ? 'text-ok' : (isTrf ? 'text-info' : 'text-bad');
+    const sign = isInc ? '+' : (isTrf ? '' : '-');
+
+    return `
+      <div class="stmt-row">
+        <div class="stmt-left">
+          <div class="pill-row">${pills}</div>
+          <span class="stmt-note">${esc_(noteLine)}</span>
+          <strong class="stmt-amt ${amtClass}">${sign}${fmtMask_(tx.amount, false)}</strong>
+        </div>
+        <div class="stmt-btns">
+          <button type="button" class="sq-btn" data-edit-tx="${esc_(id)}" title="Edit">✎</button>
+          <button type="button" class="sq-btn danger" data-del-tx="${esc_(id)}" title="Hapus">🗑</button>
+        </div>
+      </div>`;
+  }
+
+  function renderGroupedTxHtml_(list) {
+    const groups = {};
+    list.forEach(t => {
+      const dt = normalizeDate_(t.date) || 'Unknown';
+      if (!groups[dt]) groups[dt] = [];
+      groups[dt].push(t);
+    });
+    return Object.keys(groups).map(dt => {
+      const dailyExp = groups[dt].filter(t => t.type === 'expense').reduce((s, t) => s + num_(t.amount), 0);
+      return `
+        <div class="date-banner">
+          <span>${esc_(formatDateHuman_(dt))}</span>
+          <span>${fmtMask_(dailyExp, false)}</span>
+        </div>
+        ${groups[dt].map(renderTxRowHtml_).join('')}`;
+    }).join('');
+  }
+
+  function renderBudgetListHtml_(rows) {
+    if (!rows.length) return `<p class="muted small">${getLang_() === 'en' ? 'No budget targets this month.' : 'Belum ada data budget bulan ini.'}</p>`;
+    return rows.map(r => `
+      <div class="budget-item">
+        <div class="budget-top">
+          <span>${pillHtml_(r.name, r.bg, r.fg)}</span>
+          <span class="small ${r.over ? 'text-bad' : 'muted'}">${fmtMask_(r.spent, true)} / ${fmtMask_(r.limit, true)} (${r.pct}%)</span>
+        </div>
+        <div class="progress-track light">
+          <div class="progress-fill ${r.over ? 'over' : (r.pct >= 80 ? 'warn' : '')}" style="width:${Math.min(100, r.pct)}%;background:${r.over ? '#dc2626' : esc_(r.bg)};"></div>
+        </div>
+      </div>`).join('');
+  }
+
+  function renderBeranda_() {
+    const liquid = getAccounts_().filter(a => a.group !== 'debt' && a.group !== 'receivable');
+    const totalAvail = liquid.reduce((s, a) => s + num_(a.balance), 0);
+    const sum = getMonthSummary_();
+    const bStats = getBudgetStats_();
+    const left = bStats.totalBudget - bStats.totalSpent;
+    const pct = bStats.totalBudget > 0 ? Math.round((bStats.totalSpent / bStats.totalBudget) * 100) : 0;
+
+    if ($('heroTotalBalance')) $('heroTotalBalance').textContent = fmtMask_(totalAvail, false);
+    if ($('kpiIncome')) $('kpiIncome').textContent = fmtMask_(sum.income, true);
+    if ($('kpiExpense')) $('kpiExpense').textContent = fmtMask_(sum.expense, true);
+    if ($('kpiBudgetLeft')) $('kpiBudgetLeft').textContent = bStats.totalBudget > 0 ? fmtMask_(left, true) : '-';
+    if ($('heroBudgetPctLabel')) $('heroBudgetPctLabel').textContent = bStats.totalBudget > 0 ? `${pct}% dari ${fmtMask_(bStats.totalBudget, true)}` : '0%';
+    if ($('heroBudgetBar')) {
+      $('heroBudgetBar').style.width = `${Math.min(100, pct)}%`;
+      $('heroBudgetBar').classList.toggle('over', pct > 100);
+    }
+
+    // Home tx box: Today default / Month toggle, max 10 scrollable (#18)
+    const today = todayIso_();
+    const allSorted = [...getTransactions_()].sort((a, b) => normalizeDate_(b.date).localeCompare(normalizeDate_(a.date)));
+    const filtered = state.homeTxMode === 'today' ? allSorted.filter(t => normalizeDate_(t.date) === today) : allSorted;
+    const capped = filtered.slice(0, 10);
+    if ($('homeTxMeta')) {
+      $('homeTxMeta').textContent = state.homeTxMode === 'today'
+        ? `${filtered.length} transaksi hari ini`
+        : `Menampilkan ${capped.length} dari ${filtered.length} transaksi bulan ini`;
+    }
+    if ($('homeTxBox')) {
+      $('homeTxBox').innerHTML = capped.length
+        ? renderGroupedTxHtml_(capped)
+        : `<p class="muted small center" style="padding:14px 0;">Belum ada transaksi ${state.homeTxMode === 'today' ? 'hari ini' : 'bulan ini'}.</p>`;
+    }
+
+    // Bottom Budget Ring + Chart (#18)
+    const ringEl = $('homeBudgetRing');
+    if (ringEl) {
+      if (bStats.totalBudget > 0) {
+        const r = 24, circ = 2 * Math.PI * r, len = Math.min(1, pct / 100) * circ;
+        ringEl.classList.remove('hidden');
+        ringEl.innerHTML = `
+          <svg viewBox="0 0 60 60" class="ring-svg">
+            <circle r="${r}" cx="30" cy="30" fill="none" stroke="rgba(100,116,139,0.2)" stroke-width="7"/>
+            <circle r="${r}" cx="30" cy="30" fill="none" stroke="${pct > 100 ? '#dc2626' : 'var(--accent)'}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${len} ${circ}" transform="rotate(-90 30 30)"/>
+            <text x="30" y="34" text-anchor="middle" font-size="11" font-weight="800" fill="currentColor">${pct}%</text>
+          </svg>
+          <div>
+            <strong style="display:block;font-size:13.5px;">${fmtMask_(bStats.totalSpent, true)} terpakai</strong>
+            <span class="muted small">Sisa ${fmtMask_(left, true)} dari ${fmtMask_(bStats.totalBudget, true)}</span>
+          </div>`;
+      } else {
+        ringEl.classList.add('hidden');
+      }
+    }
+    if ($('dashboardBudgets')) $('dashboardBudgets').innerHTML = renderBudgetListHtml_(bStats.rows);
+  }
+
+  function renderWallets_() {
+    const accounts = getAccounts_();
+    const liquid = accounts.filter(a => a.group !== 'debt' && a.group !== 'receivable');
+    const rec = accounts.filter(a => a.group === 'receivable').reduce((s, a) => s + num_(a.balance), 0);
+    const debt = accounts.filter(a => a.group === 'debt').reduce((s, a) => s + num_(a.balance), 0);
+    const total = liquid.reduce((s, a) => s + num_(a.balance), 0);
+
+    if ($('walletTotalBalance')) $('walletTotalBalance').textContent = fmtMask_(total, false);
+    if ($('walletCountLabel')) $('walletCountLabel').textContent = `${liquid.length} dompet utama · Tahun ${state.year}`;
+    if ($('walletNetDebt')) $('walletNetDebt').textContent = fmtMask_(rec - debt, false);
+
+    const tx = getTransactions_();
+    const grid = $('walletGrid'); if (!grid) return;
+    grid.innerHTML = accounts.map(a => {
+      const id = accId_(a), bg = accBg_(a), fg = accFg_(a);
+      let tin = 0, tout = 0;
+      tx.forEach(t => {
+        if (t.type === 'income' && (txToId_(t) === id || txFromId_(t) === id)) tin += num_(t.amount);
+        if (t.type === 'expense' && txFromId_(t) === id) tout += num_(t.amount);
+        if (t.type === 'transfer') { if (txToId_(t) === id) tin += num_(t.amount); if (txFromId_(t) === id) tout += num_(t.amount); }
+      });
+      return `
+        <div class="wallet-card" style="background:linear-gradient(135deg, ${esc_(bg)} 0%, ${esc_(shadeColor_(bg, -20))} 100%);color:${esc_(fg)};" data-recap-wallet="${esc_(id)}">
+          <div class="wallet-top"><span class="wallet-name">${esc_(a.name)}</span><span class="wallet-chev">›</span></div>
+          <strong class="wallet-bal">${fmtMask_(a.balance, false)}</strong>
+          <div class="wallet-foot">
+            <div class="wallet-io"><span>Masuk ${fmtMask_(tin, true)}</span><span>Keluar ${fmtMask_(tout, true)}</span></div>
+            <button type="button" class="wallet-edit-btn" data-edit-wallet="${esc_(id)}" title="Edit dompet">✎</button>
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  function shadeColor_(hex, pct) {
+    try {
+      let c = String(hex || '#2563eb').replace('#', '');
+      if (c.length === 3) c = c.split('').map(x => x + x).join('');
+      const n = parseInt(c, 16);
+      const r = Math.max(0, Math.min(255, (n >> 16) + Math.round(2.55 * pct)));
+      const g = Math.max(0, Math.min(255, ((n >> 8) & 255) + Math.round(2.55 * pct)));
+      const b = Math.max(0, Math.min(255, (n & 255) + Math.round(2.55 * pct)));
+      return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
+    } catch (e) { return '#1e3a8a'; }
+  }
+
+  function renderAnalitikMonthly_() {
+    const sum = getMonthSummary_();
+    if ($('anIncome')) $('anIncome').textContent = fmtMask_(sum.income, true);
+    if ($('anExpense')) $('anExpense').textContent = fmtMask_(sum.expense, true);
+    if ($('anNet')) { $('anNet').textContent = fmtMask_(sum.net, true); $('anNet').className = sum.net >= 0 ? 'text-ok' : 'text-bad'; }
+    if ($('analitikBudgets')) $('analitikBudgets').innerHTML = renderBudgetListHtml_(getBudgetStats_().rows);
+
+    const byCat = {};
+    getTransactions_().forEach(t => { if (t.type === 'expense') byCat[txCatId_(t) || 'other'] = (byCat[txCatId_(t) || 'other'] || 0) + num_(t.amount); });
+    const items = Object.keys(byCat).map(cid => {
+      const cat = findCategory_(cid);
+      return { name: cat ? cat.name : cid, bg: catBg_(cat), fg: catFg_(cat), amount: byCat[cid] };
+    }).sort((a, b) => b.amount - a.amount);
+
+    const total = items.reduce((s, x) => s + x.amount, 0);
+    const chartWrap = $('catChartWrap'), legendWrap = $('catLegendList');
+    if (!chartWrap || !legendWrap) return;
+    if (!items.length || total <= 0) {
+      chartWrap.innerHTML = `<p class="muted small center">Belum ada pengeluaran bulan ini.</p>`;
+      legendWrap.innerHTML = ''; return;
+    }
+
+    if (state.chartType === 'bar') {
+      chartWrap.innerHTML = `<div class="hbar-list">${items.slice(0, 10).map(it => {
+        const pct = Math.round((it.amount / total) * 100);
+        return `<div class="hbar-item"><div class="hbar-meta"><span>${pillHtml_(it.name, it.bg, it.fg)}</span><span>${pct}%</span></div><div class="progress-track light"><div class="progress-fill" style="width:${pct}%;background:${esc_(it.bg)}"></div></div></div>`;
+      }).join('')}</div>`;
+    } else {
+      const r = 62, cx = 84, cy = 84, circ = 2 * Math.PI * r;
+      let offset = 0;
+      const segs = items.map(it => {
+        const len = Math.max(0, (it.amount / total) * circ - 2);
+        const seg = `<circle r="${r}" cx="${cx}" cy="${cy}" fill="transparent" stroke="${esc_(it.bg)}" stroke-width="20" stroke-linecap="butt" stroke-dasharray="${len} ${circ - len}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})" />`;
+        offset += (it.amount / total) * circ;
+        return seg;
+      }).join('');
+      chartWrap.innerHTML = `
+        <svg viewBox="0 0 168 168" class="donut-svg">
+          ${segs}
+          <text x="${cx}" y="${cy - 5}" text-anchor="middle" class="donut-label">Total Keluar</text>
+          <text x="${cx}" y="${cy + 14}" text-anchor="middle" class="donut-val">${state.masked ? '•••' : Math.round(total / 1000).toLocaleString('id-ID') + 'rb'}</text>
+        </svg>`;
+    }
+
+    legendWrap.innerHTML = items.map(it => `
+      <div class="legend-item">
+        <span class="legend-left">${pillHtml_(it.name, it.bg, it.fg)}</span>
+        <span><strong>${fmtMask_(it.amount, true)}</strong> <span class="muted small">(${Math.round((it.amount / total) * 100)}%)</span></span>
+      </div>`).join('');
+  }
+
+  function renderAnnual_() {
+    const a = state.annualData; if (!a) return;
+    const months = Array.isArray(a.months) ? a.months : (Array.isArray(a.rows) ? a.rows : []);
+    let totInc = 0, totExp = 0;
+    months.forEach(m => { totInc += num_(m.income || m.total_income); totExp += num_(m.expense || m.total_expense); });
+    const totNet = totInc - totExp;
+
+    if ($('annTotalIncome')) $('annTotalIncome').textContent = fmtMask_(totInc, true);
+    if ($('annTotalExpense')) $('annTotalExpense').textContent = fmtMask_(totExp, true);
+    if ($('annTotalNet')) { $('annTotalNet').textContent = fmtMask_(totNet, true); $('annTotalNet').className = totNet >= 0 ? 'text-ok' : 'text-bad'; }
+
+    // Modern SVG Area + Line Chart (#7)
+    const chart = $('annualAreaChart');
+    if (chart && months.length) {
+      const W = 360, H = 150, padX = 18, padY = 18;
+      const maxVal = Math.max(1, ...months.map(m => Math.max(num_(m.income || m.total_income), num_(m.expense || m.total_expense))));
+      const step = (W - padX * 2) / Math.max(1, months.length - 1);
+      const pts = key => months.map((m, i) => [padX + i * step, H - padY - ((num_(m[key] || m['total_' + key]) / maxVal) * (H - padY * 2))]);
+      const incP = pts('income'), expP = pts('expense');
+      const linePath = arr => arr.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
+      const areaPath = arr => `${linePath(arr)} L${arr[arr.length - 1][0].toFixed(1)},${H - padY} L${arr[0][0].toFixed(1)},${H - padY} Z`;
+      const labels = months.map((m, i) => `<text x="${(padX + i * step).toFixed(1)}" y="${H - 4}" font-size="9" text-anchor="middle" fill="currentColor" opacity=".6">${monthLabel_(i + 1, true).slice(0, 1)}</text>`).join('');
+      chart.innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}" class="area-svg">
+          <defs>
+            <linearGradient id="gInc" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#059669" stop-opacity=".35"/><stop offset="100%" stop-color="#059669" stop-opacity="0"/></linearGradient>
+            <linearGradient id="gExp" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#dc2626" stop-opacity=".28"/><stop offset="100%" stop-color="#dc2626" stop-opacity="0"/></linearGradient>
+          </defs>
+          <path d="${areaPath(incP)}" fill="url(#gInc)"/>
+          <path d="${areaPath(expP)}" fill="url(#gExp)"/>
+          <path d="${linePath(incP)}" fill="none" stroke="#059669" stroke-width="2.5" stroke-linecap="round"/>
+          <path d="${linePath(expP)}" fill="none" stroke="#dc2626" stroke-width="2.5" stroke-linecap="round"/>
+          ${labels}
+        </svg>`;
+    }
+
+    if ($('annualTableBody')) {
+      $('annualTableBody').innerHTML = months.map((m, i) => {
+        const inc = num_(m.income || m.total_income), exp = num_(m.expense || m.total_expense), net = inc - exp;
+        return `<tr><td>${esc_(m.label || monthLabel_(i + 1, true))}</td><td class="num text-ok">${fmtNumMask_(inc)}</td><td class="num text-bad">${fmtNumMask_(exp)}</td><td class="num ${net >= 0 ? 'text-ok' : 'text-bad'}">${fmtNumMask_(net)}</td></tr>`;
+      }).join('');
+    }
+    if ($('annualTableFoot')) {
+      $('annualTableFoot').innerHTML = `<tr class="total-row"><td><strong>TOTAL</strong></td><td class="num text-ok"><strong>${fmtNumMask_(totInc)}</strong></td><td class="num text-bad"><strong>${fmtNumMask_(totExp)}</strong></td><td class="num ${totNet >= 0 ? 'text-ok' : 'text-bad'}"><strong>${fmtNumMask_(totNet)}</strong></td></tr>`;
+    }
+  }
+
+  function renderDebtTable_(rows, bodyId, footId, badgeId) {
+    const tbody = $(bodyId), tfoot = $(footId), badge = $(badgeId);
+    let tOpen = 0, tAdd = 0, tRep = 0, tBal = 0;
+    if (!rows.length) {
+      if (tbody) tbody.innerHTML = `<tr><td colspan="5" class="muted center">Tidak ada data.</td></tr>`;
+      if (tfoot) tfoot.innerHTML = ''; if (badge) badge.textContent = fmtMask_(0, false); return;
+    }
+    if (tbody) tbody.innerHTML = rows.map(r => {
+      const op = num_(r.opening), ad = num_(r.added), rp = num_(r.repaid), bl = num_(r.balance);
+      tOpen += op; tAdd += ad; tRep += rp; tBal += bl;
+      return `<tr><td>${esc_(r.party || r.partyName || '-')}</td><td class="num">${fmtNumMask_(op)}</td><td class="num">${fmtNumMask_(ad)}</td><td class="num">${fmtNumMask_(rp)}</td><td class="num"><strong>${fmtNumMask_(bl)}</strong></td></tr>`;
+    }).join('');
+    if (tfoot) tfoot.innerHTML = `<tr class="total-row"><td><strong>TOTAL</strong></td><td class="num"><strong>${fmtNumMask_(tOpen)}</strong></td><td class="num"><strong>${fmtNumMask_(tAdd)}</strong></td><td class="num"><strong>${fmtNumMask_(tRep)}</strong></td><td class="num"><strong>${fmtNumMask_(tBal)}</strong></td></tr>`;
+    if (badge) badge.textContent = fmtMask_(tBal, false);
+  }
+  function renderDebtLedger_() {
+    const d = state.debtData; if (!d) return;
+    renderDebtTable_(d.receivables || d.receivable || [], 'receivableBody', 'receivableFoot', 'receivableTotalBadge');
+    renderDebtTable_(d.debts || d.debt || [], 'debtBody', 'debtFoot', 'debtTotalBadge');
+  }
+
+  function renderRiwayat_() {
+    const today = todayIso_(), q = state.txSearch.trim().toLowerCase();
+    const list = getTransactions_().filter(t => {
+      if (state.txFilter === 'today' && normalizeDate_(t.date) !== today) return false;
+      if (['expense', 'income', 'transfer'].includes(state.txFilter) && t.type !== state.txFilter) return false;
+      if (q) {
+        const cat = findCategory_(txCatId_(t)), fa = findAccount_(txFromId_(t)), ta = findAccount_(txToId_(t));
+        const hay = `${t.note || ''} ${txParty_(t)} ${cat ? cat.name : ''} ${fa ? fa.name : ''} ${ta ? ta.name : ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    }).sort((a, b) => normalizeDate_(b.date).localeCompare(normalizeDate_(a.date)));
+
+    let sInc = 0, sExp = 0, sTrf = 0;
+    list.forEach(t => { if (t.type === 'income') sInc += num_(t.amount); if (t.type === 'expense') sExp += num_(t.amount); if (t.type === 'transfer') sTrf += num_(t.amount); });
+    if ($('stripIncome')) $('stripIncome').textContent = fmtMask_(sInc, false);
+    if ($('stripExpense')) $('stripExpense').textContent = fmtMask_(sExp, false);
+    if ($('stripNet')) { $('stripNet').textContent = fmtMask_(sInc - sExp, false); $('stripNet').className = (sInc - sExp) >= 0 ? 'text-ok' : 'text-bad'; }
+    if ($('stripTransfer')) $('stripTransfer').textContent = fmtMask_(sTrf, false);
+    if ($('riwayatCountMeta')) $('riwayatCountMeta').textContent = `${list.length} transaksi pada ${monthLabel_(state.month, false)} ${state.year}`;
+    if ($('riwayatGroups')) $('riwayatGroups').innerHTML = list.length ? renderGroupedTxHtml_(list) : `<p class="muted small center" style="padding:18px 0;">Tidak ada transaksi yang cocok.</p>`;
+  }
+
+  /* ---------------- Wallet 12-Month Recap (#9) ---------------- */
+  function openWalletRecap_(accId) {
+    const acc = findAccount_(accId); if (!acc) return;
+    if ($('recapWalletName')) $('recapWalletName').textContent = acc.name;
+    if ($('recapWalletSub')) $('recapWalletSub').textContent = `Rincian keluar & masuk per bulan · ${state.year}`;
+    const monthly = Array.from({ length: 12 }, () => ({ inc: 0, out: 0 }));
+    getTransactions_().forEach(t => {
+      const mIdx = Math.max(0, Math.min(11, (Number(t.month) || Number(normalizeDate_(t.date).slice(5, 7)) || state.month) - 1));
+      if (t.type === 'income' && (txToId_(t) === accId || txFromId_(t) === accId)) monthly[mIdx].inc += num_(t.amount);
+      if (t.type === 'expense' && txFromId_(t) === accId) monthly[mIdx].out += num_(t.amount);
+      if (t.type === 'transfer') {
+        if (txToId_(t) === accId) monthly[mIdx].inc += num_(t.amount);
+        if (txFromId_(t) === accId) monthly[mIdx].out += num_(t.amount);
+      }
+    });
+    const totIn = monthly.reduce((s, x) => s + x.inc, 0);
+    const totOut = monthly.reduce((s, x) => s + x.out, 0);
+    if ($('recapTotIn')) $('recapTotIn').textContent = fmtMask_(totIn, false);
+    if ($('recapTotOut')) $('recapTotOut').textContent = fmtMask_(totOut, false);
+    if ($('recapTableBody')) {
+      $('recapTableBody').innerHTML = monthly.map((x, i) => {
+        const diff = x.inc - x.out;
+        return `<tr><td>${monthLabel_(i + 1, false)}</td><td class="num text-ok">${fmtNumMask_(x.inc)}</td><td class="num text-bad">${fmtNumMask_(x.out)}</td><td class="num ${diff >= 0 ? 'text-ok' : 'text-bad'}">${fmtNumMask_(diff)}</td></tr>`;
+      }).join('');
+    }
+    openSheet_('walletRecapModal');
+  }
+
+  /* ---------------- Settings & Profile (#12) ---------------- */
+  function renderAvatar_(el) {
+    if (!el) return;
+    if (state.profilePhoto) el.innerHTML = `<img src="${state.profilePhoto}" alt="Avatar" />`;
+    else {
+      const name = state.profileName || (state.user && (state.user.name || state.user.email)) || 'U';
+      el.textContent = String(name).slice(0, 1).toUpperCase();
+    }
+  }
+
+  function renderSettings_() {
+    const u = state.user || {};
+    const dispName = state.profileName || u.name || u.email || '-';
+    if ($('profileName')) $('profileName').textContent = dispName;
+    if ($('profileEmail')) $('profileEmail').textContent = u.email || '-';
+    if ($('profileRoleBadge')) $('profileRoleBadge').textContent = isAdmin_() ? 'Super Admin' : (u.role || 'User');
+    renderAvatar_($('profileAvatar'));
+
+    if ($('adminUsersWrap')) $('adminUsersWrap').classList.toggle('hidden', !isAdmin_());
+    if ($('requestAccessWrap')) $('requestAccessWrap').classList.toggle('hidden', isAdmin_());
+    if ($('adminBookControls')) $('adminBookControls').classList.toggle('hidden', !isAdmin_());
+    if ($('btnToggleLock')) $('btnToggleLock').textContent = isBookLocked_() ? 'Buka Kunci' : 'Kunci';
+
+    const permHtml = prefix => ALL_PERMS.map(p => `<label class="check-item small"><input type="checkbox" data-${prefix}-perm="${p}" /><span>${p}</span></label>`).join('');
+    if ($('invPermCheckboxes') && !$('invPermCheckboxes').innerHTML.trim()) $('invPermCheckboxes').innerHTML = permHtml('inv');
+    if ($('reqPermCheckboxes') && !$('reqPermCheckboxes').innerHTML.trim()) $('reqPermCheckboxes').innerHTML = permHtml('req');
+
+    if ($('settingsCategoryList')) {
+      $('settingsCategoryList').innerHTML = getCategories_().map(c => `
+        <div class="mini-row">
+          <span>${pillHtml_(c.name, catBg_(c), catFg_(c))} <em class="muted small">(${esc_(c.type)})</em></span>
+          <button type="button" class="mini-btn" data-edit-cat="${esc_(catId_(c))}">✎</button>
+        </div>`).join('');
+    }
+    if ($('settingsWalletList')) {
+      $('settingsWalletList').innerHTML = getAccounts_().map(a => `
+        <div class="mini-row">
+          <span>${pillHtml_(a.name, accBg_(a), accFg_(a))} <em class="muted small">(${esc_(a.group)})</em></span>
+          <button type="button" class="mini-btn" data-edit-wallet="${esc_(accId_(a))}">✎</button>
+        </div>`).join('');
+    }
+    if ($('settingsBudgetList')) {
+      const bMap = {};
+      getBudgets_().forEach(b => { if ((!b.year || Number(b.year) === state.year) && (!b.month || Number(b.month) === state.month)) bMap[String(b.categoryId || b.category_id)] = num_(b.amount); });
+      $('settingsBudgetList').innerHTML = getCategories_().filter(c => c.type === 'expense').map(c => {
+        const cid = catId_(c);
+        return `<div class="mini-row"><span>${pillHtml_(c.name, catBg_(c), catFg_(c))}</span><div class="inline-row tight"><input type="number" class="input tiny-num" data-budget-input="${esc_(cid)}" value="${bMap[cid] || 0}" /><button type="button" class="btn btn-primary tiny" data-save-budget="${esc_(cid)}">✓</button></div></div>`;
+      }).join('');
+    }
+  }
+
+  function renderAdminUsers_(users) {
+    if ($('adminUserList')) $('adminUserList').innerHTML = users.length ? users.map(u => `<div class="user-card"><div class="mini-row"><strong>${esc_(u.name || u.email)}</strong><span class="badge small">${esc_(u.role || 'user')}</span></div><span class="muted small">${esc_(u.email)}</span></div>`).join('') : `<p class="muted small">-</p>`;
+  }
+  function renderAdminRequests_(reqs) {
+    if ($('adminRequestList')) $('adminRequestList').innerHTML = reqs.length ? reqs.map(r => `<div class="user-card"><div class="mini-row"><strong>${esc_(r.email || '-')}</strong><span class="badge small">${esc_(r.status || 'pending')}</span></div><p class="muted small">${esc_(r.note || '')}</p>${r.status === 'pending' ? `<div class="btn-row"><button type="button" class="btn btn-primary tiny" data-review-req="${esc_(r.requestId || r.id)}" data-decision="approved">Setujui</button><button type="button" class="btn btn-danger tiny" data-review-req="${esc_(r.requestId || r.id)}" data-decision="rejected">Tolak</button></div>` : ''}</div>`).join('') : `<p class="muted small">Tidak ada permintaan.</p>`;
+  }
+
+  /* ---------------- Transaction Form & Pickers (#6, #8, #11) ---------------- */
+  function setTxType_(type) {
+    if ($('txType')) $('txType').value = type;
+    document.querySelectorAll('#txTypeTabs [data-tx-type]').forEach(b => {
+      b.className = 'seg-btn';
+      if (b.dataset.txType === type) b.classList.add(type === 'income' ? 'active-inc' : type === 'transfer' ? 'active-trf' : 'active-exp');
+    });
+    if ($('btnSaveTx')) $('btnSaveTx').className = 'btn ' + (type === 'income' ? 'btn-primary' : type === 'transfer' ? 'btn-primary' : 'btn-danger');
+    if ($('txCategoryWrap')) $('txCategoryWrap').classList.toggle('hidden', type === 'transfer');
+    if ($('txToWrap')) $('txToWrap').classList.toggle('hidden', type !== 'transfer');
+    if ($('txFromLabel')) $('txFromLabel').textContent = type === 'transfer' ? 'Dari Dompet' : 'Dompet';
+    const cats = getCategories_().filter(c => c.type === (type === 'income' ? 'income' : 'expense'));
+    if (type !== 'transfer' && cats.length) {
+      const cur = findCategory_($('txCategory').value);
+      if (!cur || cur.type !== type) setPickerSelection_('category', catId_(cats[0]));
+    }
+  }
+
+  function setPickerSelection_(kind, id) {
+    if (kind === 'category') {
+      const c = findCategory_(id);
+      if ($('txCategory')) $('txCategory').value = c ? catId_(c) : '';
+      const pill = $('pickCategoryPill');
+      if (pill) { pill.textContent = c ? c.name : 'Pilih kategori'; pill.style.background = c ? catBg_(c) : '#94a3b8'; pill.style.color = c ? catFg_(c) : '#fff'; }
+      const bRow = getBudgetStats_().rows.find(r => r.categoryId === String(id));
+      if ($('pickCategoryMeta')) $('pickCategoryMeta').textContent = bRow ? `Sisa ${fmtRp_(bRow.limit - bRow.spent, true)} ▾` : '▾';
+    } else if (kind === 'from' || kind === 'to') {
+      const a = findAccount_(id);
+      const hid = kind === 'from' ? 'txFromAccount' : 'txToAccount';
+      const pId = kind === 'from' ? 'pickFromPill' : 'pickToPill';
+      const mId = kind === 'from' ? 'pickFromMeta' : 'pickToMeta';
+      if ($(hid)) $(hid).value = a ? accId_(a) : '';
+      const pill = $(pId);
+      if (pill) { pill.textContent = a ? a.name : 'Pilih dompet'; pill.style.background = a ? accBg_(a) : '#94a3b8'; pill.style.color = a ? accFg_(a) : '#fff'; }
+      if ($(mId)) $(mId).textContent = a ? `Saldo ${fmtRp_(a.balance, false)} ▾` : '▾';
+    }
+  }
+
+  function openTxModal_(type, editTx) {
+    if (!guardUnlocked_('Pencatatan transaksi')) return;
+    if ($('txEditId')) $('txEditId').value = editTx ? txId_(editTx) : '';
+    if ($('txSheetTitle')) $('txSheetTitle').textContent = editTx ? 'Edit Transaksi' : 'Catat Transaksi';
+    if ($('txDate')) $('txDate').value = editTx ? normalizeDate_(editTx.date) : todayIso_();
+    if ($('txAmount')) $('txAmount').value = editTx ? num_(editTx.amount) : '';
+    if ($('txParty')) $('txParty').value = editTx ? txParty_(editTx) : '';
+    if ($('txNote')) $('txNote').value = editTx ? (editTx.note || '') : '';
+    setTxType_(editTx ? editTx.type : (type || 'expense'));
+    const accs = getAccounts_();
+    if (editTx) {
+      setPickerSelection_('category', txCatId_(editTx));
+      setPickerSelection_('from', txFromId_(editTx));
+      setPickerSelection_('to', txToId_(editTx));
+    } else if (accs.length) {
+      setPickerSelection_('from', accId_(accs[0]));
+      setPickerSelection_('to', accId_(accs[Math.min(1, accs.length - 1)]));
+    }
+    openSheet_('formModal');
+  }
+
+  function openPicker_(kind) {
+    const list = $('pickerList'); if (!list) return;
+    if (kind === 'category') {
+      const t = $('txType').value === 'income' ? 'income' : 'expense';
+      const curId = $('txCategory').value;
+      const bMap = {};
+      getBudgetStats_().rows.forEach(r => { bMap[r.categoryId] = r.limit - r.spent; });
+      if ($('pickerTitle')) $('pickerTitle').textContent = t === 'income' ? 'Pilih Kategori Pemasukan' : 'Pilih Kategori Pengeluaran';
+      list.innerHTML = getCategories_().filter(c => c.type === t).map(c => {
+        const cid = catId_(c), on = cid === curId;
+        const sub = bMap[cid] !== undefined ? `Sisa: ${fmtRp_(bMap[cid], false)}` : 'Tanpa budget';
+        return `<button type="button" class="picker-item" data-pick-kind="category" data-pick-id="${esc_(cid)}"><div class="picker-item-left">${pillHtml_(c.name, catBg_(c), catFg_(c))}<span class="small muted">${sub}</span></div><span class="radio-dot ${on ? 'on' : ''}">${on ? '✓' : ''}</span></button>`;
+      }).join('');
+    } else {
+      const curId = kind === 'from' ? $('txFromAccount').value : $('txToAccount').value;
+      if ($('pickerTitle')) $('pickerTitle').textContent = 'Pilih Dompet';
+      list.innerHTML = getAccounts_().map(a => {
+        const aid = accId_(a), on = aid === curId;
+        return `<button type="button" class="picker-item" data-pick-kind="${kind}" data-pick-id="${esc_(aid)}"><div class="picker-item-left">${pillHtml_(a.name, accBg_(a), accFg_(a))}<span class="small muted">Saldo: ${fmtRp_(a.balance, false)}</span></div><span class="radio-dot ${on ? 'on' : ''}">${on ? '✓' : ''}</span></button>`;
+      }).join('');
+    }
+    openSheet_('pickerModal');
+  }
+
+  function openWalletModal_(w) {
+    if (!guardUnlocked_('Edit dompet')) return;
+    if ($('walletModalTitle')) $('walletModalTitle').textContent = w ? 'Edit Dompet' : 'Tambah Dompet';
+    if ($('wId')) $('wId').value = w ? accId_(w) : '';
+    if ($('wName')) $('wName').value = w ? w.name : '';
+    if ($('wGroup')) $('wGroup').value = w ? w.group : 'bank';
+    if ($('wBgColor')) $('wBgColor').value = w ? accBg_(w) : '#2563eb';
+    if ($('wFgColor')) $('wFgColor').value = w ? accFg_(w) : '#ffffff';
+    if ($('wOpening')) $('wOpening').value = w ? num_(w.openingBalance || w.opening_balance || 0) : 0;
+    if ($('btnDeleteWallet')) $('btnDeleteWallet').classList.toggle('hidden', !w);
+    openSheet_('walletEditModal');
+  }
+
+  function openCategoryModal_(c) {
+    if (!guardUnlocked_('Edit kategori')) return;
+    if ($('catModalTitle')) $('catModalTitle').textContent = c ? 'Edit Kategori' : 'Tambah Kategori';
+    if ($('cId')) $('cId').value = c ? catId_(c) : '';
+    if ($('cName')) $('cName').value = c ? c.name : '';
+    if ($('cType')) $('cType').value = c ? c.type : 'expense';
+    if ($('cBgColor')) $('cBgColor').value = c ? catBg_(c) : '#059669';
+    if ($('cFgColor')) $('cFgColor').value = c ? catFg_(c) : '#ffffff';
+    if ($('btnDeleteCategory')) $('btnDeleteCategory').classList.toggle('hidden', !c);
+    openSheet_('categoryEditModal');
+  }
+
+  function openYearPicker_() {
+    const years = state.yearsList.length ? state.yearsList : [{ year: state.year, active: true }];
+    if ($('yearPickerList')) $('yearPickerList').innerHTML = years.map(y => `<button type="button" class="year-option ${Number(y.year) === Number(state.year) ? 'active' : ''}" data-switch-year="${esc_(y.year)}"><span>${esc_(y.year)}</span>${Number(y.year) === Number(state.year) ? '<span class="badge badge-ok small">Aktif</span>' : ''}</button>`).join('');
+    openSheet_('yearPickerModal');
+  }
+  function openMonthPicker_() {
+    if ($('monthPickerGrid')) $('monthPickerGrid').innerHTML = Array.from({ length: 12 }, (_, i) => `<button type="button" class="month-chip ${i + 1 === state.month ? 'active' : ''}" data-pick-month="${i + 1}">${monthLabel_(i + 1, true)}</button>`).join('');
+    openSheet_('monthPickerModal');
+  }
+
+  function exportCsv_() {
+    const rows = [['Date','Type','Category','From','To','Party','Amount','Note']];
+    getTransactions_().forEach(t => {
+      const cat = findCategory_(txCatId_(t)), f = findAccount_(txFromId_(t)), to = findAccount_(txToId_(t));
+      rows.push([normalizeDate_(t.date), t.type, cat ? cat.name : '', f ? f.name : '', to ? to.name : '', txParty_(t), num_(t.amount), t.note || '']);
+    });
+    const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    a.download = `jurnal-keuangan-${monthKey_(state.year, state.month)}.csv`;
+    a.click();
+  }
+
+  /* ---------------- Event Binding ---------------- */
+  function bindEvents_() {
+    document.querySelectorAll('.bnav-item').forEach(btn => btn.addEventListener('click', () => switchPage_(btn.dataset.page)));
+    window.addEventListener('resize', updateNavIndicator_);
+    document.querySelectorAll('[data-close-sheet]').forEach(btn => btn.addEventListener('click', () => closeSheet_(btn.dataset.closeSheet)));
+    document.querySelectorAll('.sheet-backdrop').forEach(bd => bd.addEventListener('click', e => { if (e.target === bd) closeSheet_(bd.id); }));
+
+    if ($('btnConfirmOk')) $('btnConfirmOk').addEventListener('click', async () => {
+      const cb = state.confirmCb; state.confirmCb = null; closeSheet_('confirmModal'); if (cb) await cb();
+    });
+
+    // Notification bell & panel
+    if ($('btnNotif')) $('btnNotif').addEventListener('click', e => { e.stopPropagation(); $('notifPanel').classList.toggle('hidden'); });
+    if ($('btnMarkAllRead')) $('btnMarkAllRead').addEventListener('click', () => {
+      state.readNotifIds = state.notifications.map(n => n.id);
+      localStorage.setItem('jk_read_notifs', JSON.stringify(state.readNotifIds));
+      renderNotifications_();
+      toast_('Semua notifikasi ditandai dibaca', 'ok');
+    });
+    document.addEventListener('click', e => {
+      if ($('notifPanel') && !$('notifPanel').classList.contains('hidden') && !e.target.closest('#notifPanel') && !e.target.closest('#btnNotif')) {
+        $('notifPanel').classList.add('hidden');
+      }
+    });
+
+    if ($('btnYearPicker')) $('btnYearPicker').addEventListener('click', openYearPicker_);
+    if ($('btnSettingYearPicker')) $('btnSettingYearPicker').addEventListener('click', openYearPicker_);
+    if ($('btnMonthPickerHero')) $('btnMonthPickerHero').addEventListener('click', openMonthPicker_);
+    if ($('btnMonthPickerAnalitik')) $('btnMonthPickerAnalitik').addEventListener('click', openMonthPicker_);
+    if ($('btnMonthPickerRiwayat')) $('btnMonthPickerRiwayat').addEventListener('click', openMonthPicker_);
+
+    const toggleMask = () => { state.masked = !state.masked; localStorage.setItem('jk_masked', state.masked ? '1' : '0'); updateEyeIcon_(); renderAll_(); };
+    if ($('btnToggleMask')) $('btnToggleMask').addEventListener('click', toggleMask);
+    if ($('btnToggleMaskWallet')) $('btnToggleMaskWallet').addEventListener('click', toggleMask);
+
+    if ($('fabAdd')) $('fabAdd').addEventListener('click', () => openTxModal_('expense'));
+    if ($('btnRiwayatAdd')) $('btnRiwayatAdd').addEventListener('click', () => openTxModal_('expense'));
+    document.querySelectorAll('[data-qa]').forEach(btn => btn.addEventListener('click', () => {
+      const qa = btn.dataset.qa;
+      if (qa === 'annual') {
+        state.analitikMode = 'annual';
+        document.querySelectorAll('[data-an-mode]').forEach(b => b.classList.toggle('active', b.dataset.anMode === 'annual'));
+        $('analitikMonthlyWrap').classList.add('hidden'); $('analitikAnnualWrap').classList.remove('hidden');
+        switchPage_('analitik');
+      } else openTxModal_(qa);
+    }));
+
+    document.querySelectorAll('[data-home-tx]').forEach(btn => btn.addEventListener('click', () => {
+      state.homeTxMode = btn.dataset.homeTx;
+      document.querySelectorAll('[data-home-tx]').forEach(b => b.classList.toggle('active', b === btn));
+      renderBeranda_();
+    }));
+
+    if ($('btnSeeAllTx')) $('btnSeeAllTx').addEventListener('click', () => switchPage_('riwayat'));
+    if ($('btnSeeAnalitik')) $('btnSeeAnalitik').addEventListener('click', () => switchPage_('analitik'));
+
+    document.querySelectorAll('[data-an-mode]').forEach(btn => btn.addEventListener('click', () => {
+      state.analitikMode = btn.dataset.anMode;
+      document.querySelectorAll('[data-an-mode]').forEach(b => b.classList.toggle('active', b === btn));
+      $('analitikMonthlyWrap').classList.toggle('hidden', state.analitikMode !== 'monthly');
+      $('analitikAnnualWrap').classList.toggle('hidden', state.analitikMode !== 'annual');
+      if (state.analitikMode === 'annual') loadAnnualSummary_();
+    }));
+    document.querySelectorAll('[data-chart-type]').forEach(btn => btn.addEventListener('click', () => {
+      state.chartType = btn.dataset.chartType;
+      document.querySelectorAll('[data-chart-type]').forEach(b => b.classList.toggle('active', b === btn));
+      renderAnalitikMonthly_();
+    }));
+
+    if ($('txSearch')) $('txSearch').addEventListener('input', e => { state.txSearch = e.target.value || ''; renderRiwayat_(); });
+    document.querySelectorAll('#txFilterPills [data-filter]').forEach(btn => btn.addEventListener('click', () => {
+      state.txFilter = btn.dataset.filter;
+      document.querySelectorAll('#txFilterPills [data-filter]').forEach(b => b.classList.toggle('active', b === btn));
+      renderRiwayat_();
+    }));
+
+    document.querySelectorAll('#txTypeTabs [data-tx-type]').forEach(btn => btn.addEventListener('click', () => setTxType_(btn.dataset.txType)));
+    document.querySelectorAll('[data-add-amt]').forEach(btn => btn.addEventListener('click', () => {
+      const inp = $('txAmount'); if (!inp) return;
+      inp.value = btn.dataset.addAmt === 'reset' ? '' : String(num_(inp.value) + num_(btn.dataset.addAmt));
+    }));
+    if ($('btnPickCategory')) $('btnPickCategory').addEventListener('click', () => openPicker_('category'));
+    if ($('btnPickFrom')) $('btnPickFrom').addEventListener('click', () => openPicker_('from'));
+    if ($('btnPickTo')) $('btnPickTo').addEventListener('click', () => openPicker_('to'));
+
+    if ($('txForm')) $('txForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const editId = $('txEditId').value, type = $('txType').value;
+      const payload = { date: $('txDate').value, type, categoryId: type === 'transfer' ? '' : $('txCategory').value, fromAccountId: $('txFromAccount').value, toAccountId: type === 'transfer' ? $('txToAccount').value : '', amount: num_($('txAmount').value), partyName: $('txParty').value.trim(), note: $('txNote').value.trim() };
+      showLoading_('Menyimpan transaksi...');
+      try {
+        await callApi_(editId ? 'updateTransaction' : 'createTransaction', editId ? [editId, payload] : [payload]);
+        closeSheet_('formModal'); toast_('Transaksi tersimpan', 'ok'); await loadBootstrap_(true);
+      } catch (err) { toast_(err.message || String(err), 'error'); }
+      finally { hideLoading_(); }
+    });
+
+    if ($('btnExportCsv')) $('btnExportCsv').addEventListener('click', exportCsv_);
+    if ($('btnExportPrint')) $('btnExportPrint').addEventListener('click', () => window.print());
+    if ($('btnAddWallet')) $('btnAddWallet').addEventListener('click', () => openWalletModal_(null));
+    if ($('btnAddWalletSetting')) $('btnAddWalletSetting').addEventListener('click', () => openWalletModal_(null));
+    if ($('btnAddCategory')) $('btnAddCategory').addEventListener('click', () => openCategoryModal_(null));
+
+    if ($('walletForm')) $('walletForm').addEventListener('submit', async e => {
+      e.preventDefault(); showLoading_('Menyimpan dompet...');
+      try {
+        await callApi_('saveAccount', [{ accountId: $('wId').value || undefined, name: $('wName').value.trim(), group: $('wGroup').value, bgColor: $('wBgColor').value, fgColor: $('wFgColor').value, openingBalance: num_($('wOpening').value) }]);
+        closeSheet_('walletEditModal'); toast_('Dompet tersimpan', 'ok'); await loadBootstrap_(true);
+      } catch (err) { toast_(err.message || String(err), 'error'); }
+      finally { hideLoading_(); }
+    });
+    if ($('btnDeleteWallet')) $('btnDeleteWallet').addEventListener('click', () => {
+      const id = $('wId').value; if (!id) return;
+      confirmAction_('Hapus Dompet?', 'Dompet akan dinonaktifkan/dihapus dari daftar aktif.', 'Hapus', async () => {
+        showLoading_('Menghapus dompet...');
+        try { await callApi_('deleteAccount', [id]); closeSheet_('walletEditModal'); toast_('Dompet dihapus', 'ok'); await loadBootstrap_(true); }
+        catch (err) { toast_(err.message || String(err), 'error'); }
+        finally { hideLoading_(); }
+      });
+    });
+
+    if ($('categoryForm')) $('categoryForm').addEventListener('submit', async e => {
+      e.preventDefault(); showLoading_('Menyimpan kategori...');
+      try {
+        await callApi_('saveCategory', [{ categoryId: $('cId').value || undefined, name: $('cName').value.trim(), type: $('cType').value, bgColor: $('cBgColor').value, fgColor: $('cFgColor').value }]);
+        closeSheet_('categoryEditModal'); toast_('Kategori tersimpan', 'ok'); await loadBootstrap_(true);
+      } catch (err) { toast_(err.message || String(err), 'error'); }
+      finally { hideLoading_(); }
+    });
+    if ($('btnDeleteCategory')) $('btnDeleteCategory').addEventListener('click', () => {
+      const id = $('cId').value; if (!id) return;
+      confirmAction_('Hapus Kategori?', 'Kategori akan dinonaktifkan/dihapus dari daftar aktif.', 'Hapus', async () => {
+        showLoading_('Menghapus kategori...');
+        try { await callApi_('deleteCategory', [id]); closeSheet_('categoryEditModal'); toast_('Kategori dihapus', 'ok'); await loadBootstrap_(true); }
+        catch (err) { toast_(err.message || String(err), 'error'); }
+        finally { hideLoading_(); }
+      });
+    });
+
+    // Edit Profile (#12)
+    if ($('btnEditProfile')) $('btnEditProfile').addEventListener('click', () => {
+      if ($('profNameInput')) $('profNameInput').value = state.profileName || (state.user && state.user.name) || '';
+      renderAvatar_($('editProfilePreview'));
+      openSheet_('profileEditModal');
+    });
+    if ($('profPhotoInput')) $('profPhotoInput').addEventListener('change', e => {
+      const file = e.target.files && e.target.files[0]; if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => { state.profilePhoto = ev.target.result; renderAvatar_($('editProfilePreview')); };
+      reader.readAsDataURL(file);
+    });
+    if ($('btnRemovePhoto')) $('btnRemovePhoto').addEventListener('click', () => {
+      state.profilePhoto = ''; localStorage.removeItem('jk_profile_photo'); renderAvatar_($('editProfilePreview'));
+    });
+    if ($('profileForm')) $('profileForm').addEventListener('submit', e => {
+      e.preventDefault();
+      state.profileName = $('profNameInput').value.trim();
+      localStorage.setItem('jk_profile_name', state.profileName);
+      if (state.profilePhoto) localStorage.setItem('jk_profile_photo', state.profilePhoto);
+      else localStorage.removeItem('jk_profile_photo');
+      closeSheet_('profileEditModal'); renderSettings_(); toast_('Profil diperbarui', 'ok');
+    });
+
+    if ($('btnOpenThemeModal')) $('btnOpenThemeModal').addEventListener('click', () => openSheet_('themeModal'));
+    if ($('btnSettingLang')) $('btnSettingLang').addEventListener('click', () => setLang_(getLang_() === 'en' ? 'id' : 'en'));
+    document.querySelectorAll('#styleChoiceGroup [data-set-style]').forEach(btn => btn.addEventListener('click', () => { state.style = btn.dataset.setStyle; localStorage.setItem('jk_v1_style', state.style); applyVisualPrefs_(); }));
+    document.querySelectorAll('#themeChoiceGroup [data-set-theme]').forEach(btn => btn.addEventListener('click', () => { state.theme = btn.dataset.setTheme; localStorage.setItem('jk_v1_theme', state.theme); applyVisualPrefs_(); }));
+    document.querySelectorAll('#toneChoiceGroup [data-set-tone]').forEach(btn => btn.addEventListener('click', () => { state.tone = btn.dataset.setTone; localStorage.setItem('jk_v1_tone', state.tone); applyVisualPrefs_(); }));
+    document.querySelectorAll('#langChoiceGroup [data-set-lang]').forEach(btn => btn.addEventListener('click', () => setLang_(btn.dataset.setLang)));
+
+    if ($('btnToggleLock')) $('btnToggleLock').addEventListener('click', async () => {
+      showLoading_('Memperbarui kunci buku...');
+      try { await callApi_('setBookLocked', [!isBookLocked_()]); toast_(isBookLocked_() ? 'Buku dibuka' : 'Buku dikunci', 'ok'); await loadBootstrap_(true); }
+      catch (err) { toast_(err.message || String(err), 'error'); }
+      finally { hideLoading_(); }
+    });
+    if ($('btnDoRollover')) $('btnDoRollover').addEventListener('click', () => {
+      const nextYear = Number($('rolloverYearInput').value), lockOld = !!($('rolloverLockOld') && $('rolloverLockOld').checked);
+      confirmAction_('Tutup Buku & Tahun Baru', `Buat buku keuangan tahun ${nextYear} dari saldo akhir ${state.year}?`, 'Buat Buku', async () => {
+        showLoading_(`Membuat buku ${nextYear}...`);
+        try { await callApi_('rolloverToNextYear', [nextYear, lockOld]); toast_(`Buku ${nextYear} dibuat`, 'ok'); await loadBootstrap_(true); }
+        catch (err) { toast_(err.message || String(err), 'error'); }
+        finally { hideLoading_(); }
+      });
+    });
+
+    if ($('inviteForm')) $('inviteForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const perms = {}; document.querySelectorAll('[data-inv-perm]').forEach(cb => { perms[cb.dataset.invPerm] = cb.checked; });
+      showLoading_('Mengirim undangan...');
+      try { await callApi_('inviteUser', [$('invEmail').value.trim(), $('invName').value.trim(), perms, []]); $('inviteForm').reset(); toast_('Undangan terkirim', 'ok'); loadAdminUsers_(); }
+      catch (err) { toast_(err.message || String(err), 'error'); }
+      finally { hideLoading_(); }
+    });
+    if ($('btnSubmitAccessReq')) $('btnSubmitAccessReq').addEventListener('click', async () => {
+      const requested = []; document.querySelectorAll('[data-req-perm]:checked').forEach(cb => requested.push(cb.dataset.reqPerm));
+      showLoading_('Mengirim permintaan...');
+      try { await callApi_('submitAccessRequest', [requested, ($('reqAccessNote') && $('reqAccessNote').value.trim()) || '']); toast_('Permintaan terkirim', 'ok'); }
+      catch (err) { toast_(err.message || String(err), 'error'); }
+      finally { hideLoading_(); }
+    });
+
+    document.addEventListener('click', async e => {
+      const editW = e.target.closest('[data-edit-wallet]');
+      if (editW) { e.stopPropagation(); openWalletModal_(findAccount_(editW.dataset.editWallet)); return; }
+      const recapW = e.target.closest('[data-recap-wallet]');
+      if (recapW) { openWalletRecap_(recapW.dataset.recapWallet); return; }
+      const editC = e.target.closest('[data-edit-cat]');
+      if (editC) { openCategoryModal_(findCategory_(editC.dataset.editCat)); return; }
+      const editTx = e.target.closest('[data-edit-tx]');
+      if (editTx) { const tx = getTransactions_().find(t => txId_(t) === editTx.dataset.editTx); if (tx) openTxModal_(tx.type, tx); return; }
+      const delTx = e.target.closest('[data-del-tx]');
+      if (delTx) {
+        if (!guardUnlocked_('Hapus transaksi')) return;
+        const id = delTx.dataset.delTx;
+        confirmAction_('Hapus Transaksi?', 'Transaksi ini akan dihapus permanen.', 'Hapus', async () => {
+          showLoading_('Menghapus transaksi...');
+          try { await callApi_('deleteTransaction', [id]); toast_('Terhapus', 'ok'); await loadBootstrap_(true); }
+          catch (err) { toast_(err.message || String(err), 'error'); }
+          finally { hideLoading_(); }
+        }); return;
+      }
+      const pickItem = e.target.closest('[data-pick-kind]');
+      if (pickItem) { setPickerSelection_(pickItem.dataset.pickKind, pickItem.dataset.pickId); closeSheet_('pickerModal'); return; }
+      const saveB = e.target.closest('[data-save-budget]');
+      if (saveB) {
+        const cid = saveB.dataset.saveBudget, inp = document.querySelector(`[data-budget-input="${cid}"]`);
+        showLoading_('Menyimpan budget...');
+        try { await callApi_('saveBudget', [state.year, state.month, cid, num_(inp ? inp.value : 0)]); toast_('Budget tersimpan', 'ok'); await loadBootstrap_(true); }
+        catch (err) { toast_(err.message || String(err), 'error'); }
+        finally { hideLoading_(); }
+        return;
+      }
+      const swYear = e.target.closest('[data-switch-year]');
+      if (swYear) {
+        const yr = Number(swYear.dataset.switchYear); closeSheet_('yearPickerModal');
+        if (yr !== state.year) {
+          showLoading_(`Beralih ke ${yr}...`);
+          try { await callApi_('switchActiveBookYear', [yr]); state.year = yr; state.annualData = null; state.debtData = null; await loadBootstrap_(true); }
+          catch (err) { toast_(err.message || String(err), 'error'); }
+          finally { hideLoading_(); }
+        } return;
+      }
+      const pm = e.target.closest('[data-pick-month]');
+      if (pm) { state.month = Number(pm.dataset.pickMonth); closeSheet_('monthPickerModal'); await loadBootstrap_(false); return; }
+      const rev = e.target.closest('[data-review-req]');
+      if (rev) {
+        showLoading_('Memproses permintaan...');
+        try { await callApi_('reviewAccessRequest', [rev.dataset.reviewReq, rev.dataset.decision, '']); toast_('Diperbarui', 'ok'); loadAdminUsers_(); }
+        catch (err) { toast_(err.message || String(err), 'error'); }
+        finally { hideLoading_(); }
+      }
+    });
+  }
+
+  /* ---------------- Auth & Global Hooks ---------------- */
+  window.toggleLang_ = () => setLang_(getLang_() === 'en' ? 'id' : 'en');
+  window.toggleTheme_ = () => { state.theme = state.theme === 'dark' ? 'light' : 'dark'; localStorage.setItem('jk_v1_theme', state.theme); applyVisualPrefs_(); };
+  window.cycleTone_ = () => { state.tone = TONE_ORDER[(TONE_ORDER.indexOf(state.tone) + 1) % TONE_ORDER.length]; localStorage.setItem('jk_v1_tone', state.tone); applyVisualPrefs_(); };
+  window.bootApp = user => { if (user) state.user = user; applyVisualPrefs_(); loadBootstrap_(false); };
+  window.onAppBoot = window.bootApp;
+  window.onLangChanged = lang => { state.lang = lang === 'en' ? 'en' : 'id'; applyVisualPrefs_(); updateHeader_(); renderAll_(); };
+  window.refreshAppData = () => loadBootstrap_(false);
+
+  document.addEventListener('DOMContentLoaded', () => {
+    applyVisualPrefs_();
+    bindEvents_();
+    if (typeof window.initAuthUI_ === 'function') window.initAuthUI_();
+    const token = typeof window.getSessionToken_ === 'function' ? window.getSessionToken_() : '';
+    if (token) { if (typeof window.showAppScreen_ === 'function') window.showAppScreen_(); window.bootApp(); }
+    else if (typeof window.showAuthScreen_ === 'function') window.showAuthScreen_('');
+  });
+
+  /* ---------------- Full ID/EN Popup & Static UI Sync (#1, #2) ---------------- */
+  const EXTRA_I18N_MAP = [
+    ['#notifPanel .notif-head strong', 'Notifications', 'Notifikasi'],
+    ['#btnMarkAllRead', 'Mark all read', 'Tandai sudah dibaca'],
+    ['[data-home-tx="today"]', 'Today', 'Hari Ini'],
+    ['[data-home-tx="month"]', 'This Month', 'Bulan Ini'],
+    ['#btnSeeAllTx', 'See All →', 'Lihat Semua →'],
+    ['#page-riwayat .card-head h3', 'Transaction History & Search', 'Riwayat & Pencarian Transaksi'],
+    ['#btnRiwayatAdd', '+ Record New', '+ Catat Baru'],
+    ['#txFilterPills [data-filter="all"]', 'All', 'Semua'],
+    ['#txFilterPills [data-filter="today"]', 'Today', 'Hari Ini'],
+    ['#txFilterPills [data-filter="expense"]', 'Expense', 'Keluar'],
+    ['#txFilterPills [data-filter="income"]', 'Income', 'Masuk'],
+    ['#txFilterPills [data-filter="transfer"]', 'Transfer', 'Mutasi'],
+    ['#page-riwayat .summary-card > div:nth-child(1) span', 'Income', 'Pemasukan'],
+    ['#page-riwayat .summary-card > div:nth-child(2) span', 'Expense', 'Pengeluaran'],
+    ['#page-riwayat .summary-card > div:nth-child(3) span', 'Net', 'Selisih'],
+    ['#page-riwayat .summary-card > div:nth-child(4) span', 'Total Transfers', 'Total Mutasi'],
+    ['#btnAddWallet', '+ Add Wallet', '+ Tambah Dompet'],
+    ['#btnEditProfile', 'Edit', 'Edit'],
+    ['#btnAddCategory', '+ Add Category', '+ Tambah Kategori'],
+    ['#btnAddWalletSetting', '+ Add Wallet', '+ Tambah Dompet'],
+    ['#btnSettingYearPicker', 'Switch', 'Ganti'],
+    ['#themeModal .sheet-head h3', 'Theme, Color & Style', 'Tema, Warna & Gaya'],
+    ['#styleChoiceGroup [data-set-style="classic"]', 'Classic', 'Klasik'],
+    ['#styleChoiceGroup [data-set-style="glass"]', 'Liquid Glass', 'Liquid Glass'],
+    ['#themeChoiceGroup [data-set-theme="light"]', 'Light', 'Terang'],
+    ['#themeChoiceGroup [data-set-theme="dark"]', 'Dark', 'Gelap'],
+    ['#themeChoiceGroup [data-set-theme="system"]', 'System', 'Sistem'],
+    ['#yearPickerModal .sheet-head h3', 'Choose Book Year', 'Pilih Tahun Buku'],
+    ['#monthPickerModal .sheet-head h3', 'Choose Month', 'Pilih Bulan'],
+    ['#btnDeleteWallet', 'Delete', 'Hapus'],
+    ['#btnDeleteCategory', 'Delete', 'Hapus'],
+    ['#walletForm button[type="submit"]', 'Save', 'Simpan'],
+    ['#categoryForm button[type="submit"]', 'Save', 'Simpan'],
+    ['#profileEditModal .sheet-head h3', 'Edit Profile', 'Edit Profil'],
+    ['#btnRemovePhoto', 'Remove Photo', 'Hapus Foto'],
+    ['#profileForm button[data-close-sheet]', 'Cancel', 'Batal'],
+    ['#profileForm button[type="submit"]', 'Save', 'Simpan'],
+    ['#lockOverlay h3', 'Feature Locked', 'Fitur Dikunci'],
+    ['#lockOverlay button[data-close-sheet]', 'Got it', 'Mengerti'],
+    ['#txTypeTabs [data-tx-type="expense"]', '↗ Expense', '↗ Pengeluaran'],
+    ['#txTypeTabs [data-tx-type="income"]', '↙ Income', '↙ Pemasukan'],
+    ['#txTypeTabs [data-tx-type="transfer"]', '⇄ Transfer', '⇄ Mutasi'],
+    ['#formModal button[data-close-sheet="formModal"].btn', 'Cancel', 'Batal'],
+    ['#btnSaveTx', 'Save Transaction', 'Simpan Transaksi'],
+    ['#pickerSub', 'Badge & text colors synced with Settings', 'Warna label & teks tersinkron dengan Pengaturan']
+  ];
+
+  const EXTRA_LABELS = [
+    ['#themeModal .field-label', ['Card Style', 'Color Mode', 'Accent Color', 'Language'], ['Gaya Tampilan', 'Mode Warna', 'Warna Aksen', 'Bahasa']],
+    ['#walletForm .field-label', ['Wallet Name', 'Group', 'Background Color', 'Text Color', 'Opening Balance'], ['Nama Dompet', 'Grup', 'Warna Latar', 'Warna Teks', 'Saldo Awal']],
+    ['#categoryForm .field-label', ['Category Name', 'Type', 'Background Color', 'Text Color'], ['Nama Kategori', 'Jenis', 'Warna Latar', 'Warna Teks']],
+    ['#formModal .field-label', ['Amount', 'Date', 'Category', 'Wallet', 'To Wallet', 'Party (optional)', 'Note / Description'], ['Nominal Transaksi', 'Tanggal', 'Kategori', 'Dompet', 'Ke Dompet', 'Pihak (opsional)', 'Catatan / Keterangan']]
+  ];
+
+  function syncFullLanguage_() {
+    const en = getLang_() === 'en';
+    EXTRA_I18N_MAP.forEach(([sel, enTxt, idTxt]) => {
+      const el = document.querySelector(sel);
+      if (el) el.textContent = en ? enTxt : idTxt;
+    });
+    EXTRA_LABELS.forEach(([sel, enArr, idArr]) => {
+      document.querySelectorAll(sel).forEach((el, i) => {
+        if (enArr[i] && idArr[i]) el.textContent = en ? enArr[i] : idArr[i];
+      });
+    });
+    if ($('txSearch')) $('txSearch').placeholder = en ? 'Search note, category, wallet...' : 'Cari catatan, kategori, dompet...';
+    if ($('txNote')) $('txNote').placeholder = en ? 'Add a short note...' : 'Tambahkan catatan singkat...';
+    if ($('txParty')) $('txParty').placeholder = en ? 'Person / merchant name' : 'Nama orang / toko';
+    if ($('homeTxMeta')) {
+      const cnt = state.homeTxMode === 'today'
+        ? getTransactions_().filter(t => normalizeDate_(t.date) === todayIso_()).length
+        : getTransactions_().length;
+      $('homeTxMeta').textContent = en
+        ? `${cnt} transaction${cnt === 1 ? '' : 's'} ${state.homeTxMode === 'today' ? 'today' : 'this month'}`
+        : `${cnt} transaksi ${state.homeTxMode === 'today' ? 'hari ini' : 'bulan ini'}`;
+    }
+    if ($('pickDateLabel') && $('txDate') && $('txDate').value) {
+      $('pickDateLabel').textContent = formatDateHuman_($('txDate').value);
+    }
+  }
+
+  /* Hook language sync into renderAll_ */
+  const _origRenderAll = window.onLangChanged;
+  const _origSetLang = window.toggleLang_;
+  window.onLangChanged = function (lang) {
+    if (typeof _origRenderAll === 'function') _origRenderAll(lang);
+    syncFullLanguage_();
+  };
+  document.addEventListener('DOMContentLoaded', () => {
+    setTimeout(syncFullLanguage_, 120);
+  });
+
+  /* ---------------- Custom Calendar Date Picker (#3) ---------------- */
+  let calYear = new Date().getFullYear();
+  let calMonth = new Date().getMonth();
+
+  function renderCalendar_() {
+    const en = getLang_() === 'en';
+    const wRow = $('calWeekRow'), grid = $('calDaysGrid'), title = $('calTitle');
+    if (!wRow || !grid || !title) return;
+    title.textContent = `${monthLabel_(calMonth + 1, false)} ${calYear}`;
+    const days = en ? ['Su','Mo','Tu','We','Th','Fr','Sa'] : ['Min','Sen','Sel','Rab','Kam','Jum','Sab'];
+    wRow.innerHTML = days.map(d => `<span>${d}</span>`).join('');
+    const firstDay = new Date(calYear, calMonth, 1).getDay();
+    const totalDays = new Date(calYear, calMonth + 1, 0).getDate();
+    const selVal = ($('txDate') && $('txDate').value) || todayIso_();
+    const today = todayIso_();
+    let html = '';
+    for (let i = 0; i < firstDay; i++) html += `<span class="cal-day muted"></span>`;
+    for (let d = 1; d <= totalDays; d++) {
+      const iso = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const cls = ['cal-day'];
+      if (iso === today) cls.push('today');
+      if (iso === selVal) cls.push('selected');
+      html += `<button type="button" class="${cls.join(' ')}" data-cal-iso="${iso}">${d}</button>`;
+    }
+    grid.innerHTML = html;
+  }
+
+  document.addEventListener('click', e => {
+    if (e.target.closest('#btnPickDate')) {
+      const cur = ($('txDate') && $('txDate').value) || todayIso_();
+      const parts = cur.split('-');
+      calYear = Number(parts[0]) || new Date().getFullYear();
+      calMonth = (Number(parts[1]) || 1) - 1;
+      renderCalendar_();
+      openSheet_('datePickerModal');
       return;
     }
-    wrap.innerHTML = reqs.map(r => `
-      <div class="user-row-card">
-        <div class="card-head">
-          <div><strong>${esc_(r.email)}</strong> · <span class="muted small">${esc_(r.requestedPerms.join(', '))}</span></div>
-          <span class="badge ${r.status === 'approved' ? 'badge-ok' : 'badge-warn'}">${esc_(r.status)}</span>
-        </div>
-        <div class="muted small">${esc_(r.reason || '-')}</div>
-        ${r.reviewNote ? `<div class="small" style="margin-top:4px;"><strong>Admin:</strong> ${esc_(r.reviewNote)}</div>` : ''}
-        ${admin && r.status === 'pending' ? `
-          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <input id="reqNote_${esc_(r.requestId)}" class="input compact" style="flex:1 1 180px;background:var(--input-bg);color:var(--text);border-color:var(--input-border);" placeholder="${esc_(t_('review_note_placeholder'))}" />
-            <button type="button" class="btn btn-primary small" onclick="reviewReq_('${esc_(r.requestId)}','approved')">Approve</button>
-            <button type="button" class="btn btn-danger small" onclick="reviewReq_('${esc_(r.requestId)}','rejected')">Reject</button>
-          </div>
-        ` : ''}
-      </div>
-    `).join('');
-  } catch (e) { toast_(e.message); }
-}
-
-window.saveUserPerms_ = async function (userId) {
-  const permEl = document.getElementById('uPerms_' + userId);
-  const accEl = document.getElementById('uAccs_' + userId);
-  if (!permEl) return;
-  try {
-    await apiCall_('updateUserPermissions', [userId, readPermCheckboxes_(permEl), readAccountCheckboxes_(accEl)]);
-    toast_(currentLang === 'en' ? 'Permissions & accounts updated.' : 'Hak akses & dompet diperbarui.');
-    loadUsersView_();
-  } catch (e) { toast_(e.message); }
-};
-
-window.reviewReq_ = async function (requestId, decision) {
-  const note = (document.getElementById('reqNote_' + requestId)?.value || '').trim();
-  try {
-    await apiCall_('reviewAccessRequest', [requestId, decision, note]);
-    toast_(decision === 'approved' ? 'Approved!' : 'Rejected.');
-    loadUsersView_();
-  } catch (e) { toast_(e.message); }
-};
-
-function renderAll_() {
-  const d = APP_STATE.data;
-  if (!d) return;
-  document.getElementById('sidebarUserName').textContent = d.user.displayName || d.user.email;
-  document.getElementById('sidebarUserRole').textContent = d.user.role === 'admin' ? 'Super Admin' : 'User';
-  const pName = document.getElementById('settingsProfileName');
-  const pEmail = document.getElementById('settingsProfileEmail');
-  const pRole = document.getElementById('settingsProfileRole');
-  const pMeta = document.getElementById('settingsProfileMeta');
-  if (pName) pName.textContent = d.user.displayName || d.user.email;
-  if (pEmail) pEmail.textContent = d.user.email || '-';
-  if (pRole) pRole.textContent = d.user.role === 'admin' ? 'Super Admin' : 'Member';
-  if (pMeta) pMeta.textContent = d.user.displayName || d.user.email || 'Akun aktif';
-  document.getElementById('appVersionBadge').textContent = d.meta.version;
-  document.getElementById('authVersionBadge').textContent = d.meta.version;
-  renderMonthSelect_();
-  renderDashboard_();
-  renderBudgetGauges_();
-  renderTransactions_();
-  renderSettings_();
-  renderCategoryBreakdown_();
-  if (isAdmin_()) loadBookYears_();
-}
-
-window.onLangChanged = function () {
-  if (!APP_STATE.data) return;
-  renderAll_();
-  if (APP_STATE.currentView === 'reports') loadAnnualReport_();
-  if (APP_STATE.currentView === 'settings') loadUsersView_();
-  document.getElementById('pageTitle').textContent = t_('nav_' + APP_STATE.currentView);
-};
-
-window.bootApp = async function () {
-  try {
-    const data = await apiCall_('getBootstrapData', [APP_STATE.selectedMonth]);
-    APP_STATE.data = data;
-    showAppScreen_();
-    renderAll_();
-    if (!document.getElementById('txDate').value) {
-      document.getElementById('txDate').value = new Date().toISOString().slice(0, 10);
+    if (e.target.closest('#btnCalPrev')) {
+      calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; }
+      renderCalendar_(); return;
     }
-  } catch (e) {
-    toast_(e.message);
+    if (e.target.closest('#btnCalNext')) {
+      calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; }
+      renderCalendar_(); return;
+    }
+    const dayBtn = e.target.closest('[data-cal-iso]');
+    if (dayBtn) {
+      const iso = dayBtn.dataset.calIso;
+      if ($('txDate')) $('txDate').value = iso;
+      if ($('pickDateLabel')) $('pickDateLabel').textContent = formatDateHuman_(iso);
+      closeSheet_('datePickerModal');
+    }
+    if (e.target.closest('#fabAdd') || e.target.closest('[data-qa]') || e.target.closest('[data-edit-tx]') || e.target.closest('[data-edit-wallet]') || e.target.closest('[data-edit-cat]') || e.target.closest('#btnOpenThemeModal') || e.target.closest('#btnEditProfile')) {
+      setTimeout(syncFullLanguage_, 30);
+    }
+  });
+
+/* ===== v1.0.0.2.004: CLEAN BIDIRECTIONAL ID/EN SYNC ENGINE ===== */
+(function () {
+  var EXACT_MAP = [
+    // Status & Header
+    ['Terhubung', 'Connected'],
+    ['Tidak terhubung', 'Disconnected'],
+    ['Gagal muat', 'Load failed'],
+    ['Menyinkronkan...', 'Syncing...'],
+    // Home & Hero
+    ['Saldo Tersedia', 'Available Balance'],
+    ['Hari Ini', 'Today'],
+    ['Bulan Ini', 'This Month'],
+    ['Lihat Semua →', 'View All →'],
+    ['Lihat Semua', 'View All'],
+    ['Belum ada transaksi hari ini.', 'No transactions today.'],
+    ['Belum ada transaksi bulan ini.', 'No transactions this month.'],
+    ['Belum ada pengeluaran bulan ini.', 'No expenses this month.'],
+    ['Tidak ada data.', 'No data.'],
+    ['Tidak ada transaksi yang cocok.', 'No matching transactions.'],
+    ['Tidak ada permintaan.', 'No requests.'],
+    ['Total Keluar', 'Total Expense'],
+    // Wallets
+    ['Piutang - Hutang', 'Receivables - Debts'],
+    ['Tambah Dompet', 'Add Wallet'],
+    ['+ Tambah Dompet', '+ Add Wallet'],
+    ['Edit Dompet', 'Edit Wallet'],
+    ['Hapus Dompet', 'Delete Wallet'],
+    ['Nama Dompet', 'Wallet Name'],
+    ['Saldo Awal', 'Opening Balance'],
+    // Transaction Modal
+    ['Catat Transaksi', 'Record Transaction'],
+    ['Edit Transaksi', 'Edit Transaction'],
+    ['Nominal Transaksi', 'Amount'],
+    ['Tanggal', 'Date'],
+    ['Kategori', 'Category'],
+    ['Dompet', 'Wallet'],
+    ['Dari Dompet', 'From Wallet'],
+    ['Ke Dompet', 'To Wallet'],
+    ['Pihak (opsional)', 'Party (optional)'],
+    ['Catatan / Keterangan', 'Note / Description'],
+    ['Nama orang / toko', 'Person / merchant name'],
+    ['Tambahkan catatan singkat...', 'Add a short note...'],
+    ['Pilih kategori', 'Select category'],
+    ['Pilih dompet', 'Select wallet'],
+    ['Pilih Kategori Pemasukan', 'Select Income Category'],
+    ['Pilih Kategori Pengeluaran', 'Select Expense Category'],
+    ['Pilih Dompet', 'Select Wallet'],
+    ['Tanpa budget', 'No budget'],
+    ['Simpan Transaksi', 'Save Transaction'],
+    ['Batal', 'Cancel'],
+    ['Simpan', 'Save'],
+    ['Hapus', 'Delete'],
+    ['+10rb', '+10k'],
+    ['+25rb', '+25k'],
+    ['+50rb', '+50k'],
+    ['+100rb', '+100k'],
+    // Settings / Access & Users / System & Book Year
+    ['Pengaturan', 'Settings'],
+    ['Tema, Warna & Gaya', 'Theme, Color & Style'],
+    ['Gaya Tampilan', 'Display Style'],
+    ['Klasik', 'Classic'],
+    ['Mode Warna', 'Color Mode'],
+    ['Terang', 'Light'],
+    ['Gelap', 'Dark'],
+    ['Sistem', 'System'],
+    ['Warna Aksen', 'Accent Color'],
+    ['Bahasa', 'Language'],
+    ['Kelola Kategori', 'Manage Categories'],
+    ['Kelola Dompet', 'Manage Wallets'],
+    ['Atur Budget Bulanan', 'Monthly Budgets'],
+    ['Akses & Pengguna', 'Access & Users'],
+    ['Butuh akses tambahan? Kirim permintaan ke Super Admin.', 'Need extra access? Send a request to the Super Admin.'],
+    ['Alasan singkat (opsional)', 'Short reason (optional)'],
+    ['Kirim Permintaan', 'Send Request'],
+    ['Undang Pengguna', 'Invite User'],
+    ['Nama lengkap', 'Full name'],
+    ['Undang', 'Invite'],
+    ['Daftar Pengguna', 'User List'],
+    ['Permintaan Akses', 'Access Requests'],
+    ['Setujui', 'Approve'],
+    ['Tolak', 'Reject'],
+    ['Sistem & Tahun Buku', 'System & Book Year'],
+    ['Tahun Buku Aktif', 'Active Book Year'],
+    ['Kunci Buku', 'Lock Book'],
+    ['Kunci', 'Lock'],
+    ['Buka Kunci', 'Unlock'],
+    ['Cegah perubahan transaksi pada buku aktif.', 'Prevent transaction edits on the active book.'],
+    ['Tutup Buku & Buat Tahun Baru', 'Year-End Close & New Book'],
+    ['Memindahkan saldo akhir dompet, piutang/hutang, kategori, dan budget ke tahun berikutnya.', 'Carry ending wallet balances, receivables/debts, categories, and budgets into the next year.'],
+    ['Kunci buku lama', 'Lock old book'],
+    ['Buat Buku Tahun Baru', 'Create Next Year Book'],
+    ['Ganti', 'Switch'],
+    ['Aktif', 'Active'],
+    ['Masuk vs Keluar', 'Income vs Expense'],
+    ['Rincian keluar & masuk per bulan', 'Monthly income & expense breakdown'],
+    ['Total Masuk', 'Total Income'],
+    ['Konfirmasi', 'Confirm'],
+    ['Memuat data...', 'Loading...'],
+    ['Memuat rekap tahunan...', 'Loading annual recap...'],
+    ['Menyimpan transaksi...', 'Saving transaction...'],
+    ['Menyimpan dompet...', 'Saving wallet...'],
+    ['Menghapus dompet...', 'Deleting wallet...'],
+    ['Menyimpan kategori...', 'Saving category...'],
+    ['Menghapus kategori...', 'Deleting category...'],
+    ['Menyimpan budget...', 'Saving budget...'],
+    ['Menghapus transaksi...', 'Deleting transaction...'],
+    ['Mengirim undangan...', 'Sending invite...'],
+    ['Mengirim permintaan...', 'Sending request...'],
+    ['Memproses permintaan...', 'Processing request...']
+  ];
+
+  var TABLE_TH_MAP = [
+    ['Bulan', 'Month'],
+    ['Masuk', 'In'],
+    ['Keluar', 'Out'],
+    ['Bersih', 'Net'],
+    ['Selisih', 'Net'],
+    ['Pihak', 'Party'],
+    ['Awal', 'Opening'],
+    ['Tambah', 'Added'],
+    ['Bayar', 'Repaid'],
+    ['Sisa', 'Balance']
+  ];
+
+  var PATTERNS_TO_EN = [
+    [/^Data terakhir\s+(.+)$/i, 'Last sync $1'],
+    [/^Buku\s+(\d{4})$/i, 'Book $1'],
+    [/^(\d+)\s+dompet utama\s*·\s*Tahun\s+(\d{4})$/i, '$1 main wallets · Year $2'],
+    [/^(\d+)\s+dompet utama$/i, '$1 main wallets'],
+    [/^(\d+)\s+transaksi hari ini$/i, '$1 transactions today'],
+    [/^Menampilkan\s+(\d+)\s+dari\s+(\d+)\s+transaksi bulan ini$/i, 'Showing $1 of $2 transactions this month'],
+    [/^(\d+)\s+transaksi pada\s+(.+)$/i, '$1 transactions in $2'],
+    [/^(.+)\s+terpakai$/i, '$1 used'],
+    [/^Rincian keluar & masuk per bulan\s*·\s*(\d{4})$/i, 'Monthly income & expense breakdown · $1'],
+    [/^Masuk\s+(Rp\b.*)$/i, 'In $1'],
+    [/^Keluar\s+(Rp\b.*)$/i, 'Out $1'],
+    [/^Sisa:\s*(Rp\b.*)$/i, 'Left: $1'],
+    [/^Sisa\s+(Rp\b.*?)\s+dari\s+(Rp\b.*)$/i, 'Left $1 of $2'],
+    [/^Sisa\s+(Rp\b.*)$/i, 'Left $1'],
+    [/^Saldo:\s*(Rp\b.*)$/i, 'Balance: $1'],
+    [/^Saldo\s+(Rp\b.*)$/i, 'Balance $1'],
+    [/^(\d+(?:[.,]\d+)?%)\s+dari\s+(Rp\b.*)$/i, '$1 of $2'],
+    [/^([\d.,]+)rb$/i, '$1k'],
+    [/^Tahun\s+(\d{4})$/i, 'Year $1']
+  ];
+
+  var PATTERNS_TO_ID = [
+    [/^Last sync\s+(.+)$/i, 'Data terakhir $1'],
+    [/^Book\s+(\d{4})$/i, 'Buku $1'],
+    [/^(\d+)\s+main wallets\s*·\s*Year\s+(\d{4})$/i, '$1 dompet utama · Tahun $2'],
+    [/^(\d+)\s+main wallets$/i, '$1 dompet utama'],
+    [/^(\d+)\s+transactions today$/i, '$1 transaksi hari ini'],
+    [/^Showing\s+(\d+)\s+of\s+(\d+)\s+transactions this month$/i, 'Menampilkan $1 dari $2 transaksi bulan ini'],
+    [/^(\d+)\s+transactions in\s+(.+)$/i, '$1 transaksi pada $2'],
+    [/^(.+)\s+used$/i, '$1 terpakai'],
+    [/^Monthly income & expense breakdown\s*·\s*(\d{4})$/i, 'Rincian keluar & masuk per bulan · $1'],
+    [/^In\s+(Rp\b.*)$/i, 'Masuk $1'],
+    [/^Out\s+(Rp\b.*)$/i, 'Keluar $1'],
+    [/^Left:\s*(Rp\b.*)$/i, 'Sisa: $1'],
+    [/^Left\s+(Rp\b.*?)\s+of\s+(Rp\b.*)$/i, 'Sisa $1 dari $2'],
+    [/^Left\s+(Rp\b.*)$/i, 'Sisa $1'],
+    [/^Balance:\s*(Rp\b.*)$/i, 'Saldo: $1'],
+    [/^Balance\s+(Rp\b.*)$/i, 'Saldo $1'],
+    [/^(\d+(?:[.,]\d+)?%)\s+of\s+(Rp\b.*)$/i, '$1 dari $2'],
+    [/^([\d.,]+)k$/i, '$1rb'],
+    [/^Year\s+(\d{4})$/i, 'Tahun $1']
+  ];
+
+  var SKIP_SEL = 'script, style, textarea, input, option, .user-data, .pill-tag, .stmt-note, .wallet-name';
+  var dictToEn = Object.create(null);
+  var dictToId = Object.create(null);
+  EXACT_MAP.forEach(function (pair) {
+    dictToEn[pair[0]] = pair[1];
+    dictToId[pair[1]] = pair[0];
+  });
+  var thToEn = Object.create(null);
+  var thToId = Object.create(null);
+  TABLE_TH_MAP.forEach(function (pair) {
+    thToEn[pair[0]] = pair[1];
+    thToId[pair[1]] = pair[0];
+  });
+
+  function translateText_(raw, lang, isTh) {
+    var trimmed = raw.trim();
+    if (!trimmed) return raw;
+    var lead = raw.match(/^\s*/)[0];
+    var trail = raw.match(/\s*$/)[0];
+
+    if (isTh) {
+      var thHit = (lang === 'en') ? thToEn[trimmed] : thToId[trimmed];
+      if (thHit) return lead + thHit + trail;
+    }
+
+    var exact = (lang === 'en') ? dictToEn[trimmed] : dictToId[trimmed];
+    if (exact) return lead + exact + trail;
+
+    var patterns = (lang === 'en') ? PATTERNS_TO_EN : PATTERNS_TO_ID;
+    for (var i = 0; i < patterns.length; i++) {
+      if (patterns[i][0].test(trimmed)) {
+        return lead + trimmed.replace(patterns[i][0], patterns[i][1]) + trail;
+      }
+    }
+    return raw;
   }
-};
 
-function initAppEvents_() {
-  document.querySelectorAll('.nav-item').forEach(btn => {
-    btn.addEventListener('click', () => switchView_(btn.dataset.view));
-  });
-  document.getElementById('btnLang').addEventListener('click', toggleLang_);
-  document.getElementById('btnTheme').addEventListener('click', toggleTheme_);
-    document.getElementById('btnTone').addEventListener('click', cycleTone_);
-  document.getElementById('btnRefresh').addEventListener('click', () => window.bootApp());
-  document.getElementById('monthSelect').addEventListener('change', e => {
-    APP_STATE.selectedMonth = Number(e.target.value);
-    window.bootApp();
-  });
-  document.getElementById('txType').addEventListener('change', syncTxTypeFields_);
-  document.getElementById('btnCancelTxEdit').addEventListener('click', resetTxForm_);
+  function sweepLanguage_(root) {
+    var lang = (window.currentLang === 'en') ? 'en' : 'id';
+    var base = root || document.body;
+    if (!base) return;
 
-  document.getElementById('txForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    const editId = document.getElementById('txEditId').value;
-    const payload = {
-      date: document.getElementById('txDate').value,
-      type: document.getElementById('txType').value,
-      categoryId: document.getElementById('txCategory').value,
-      fromAccountId: document.getElementById('txFromAccount').value,
-      toAccountId: document.getElementById('txToAccount').value,
-      amount: Number(document.getElementById('txAmount').value),
-      partyName: document.getElementById('txParty').value.trim(),
-      note: document.getElementById('txNote').value.trim()
-    };
-    try {
-      if (editId) await apiCall_('updateTransaction', [editId, payload]);
-      else await apiCall_('createTransaction', [payload]);
-      resetTxForm_();
-      toast_(currentLang === 'en' ? 'Saved!' : 'Tersimpan!');
-      await window.bootApp();
-    } catch (err) { toast_(err.message); }
-  });
+    var walker = document.createTreeWalker(base, NodeFilter.SHOW_TEXT, null);
+    var node;
+    while ((node = walker.nextNode())) {
+      var parent = node.parentElement;
+      if (!parent || parent.closest(SKIP_SEL)) continue;
+      var isTh = parent.tagName === 'TH';
+      var next = translateText_(node.nodeValue, lang, isTh);
+      if (next !== node.nodeValue) node.nodeValue = next;
+    }
 
-  document.getElementById('btnCancelAccEdit').addEventListener('click', () => {
-    document.getElementById('accountForm').reset();
-    document.getElementById('accEditId').value = '';
-    document.getElementById('btnSaveAcc').textContent = t_('add');
-    document.getElementById('btnCancelAccEdit').classList.add('hidden');
-  });
-
-  document.getElementById('btnCancelCatEdit').addEventListener('click', () => {
-    document.getElementById('categoryForm').reset();
-    document.getElementById('catEditId').value = '';
-    document.getElementById('btnSaveCat').textContent = t_('add');
-    document.getElementById('btnCancelCatEdit').classList.add('hidden');
-  });
-
-  document.getElementById('accountForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    try {
-      await apiCall_('saveAccount', [{
-        accountId: document.getElementById('accEditId').value || undefined,
-        name: document.getElementById('accName').value.trim(),
-        group: document.getElementById('accGroup').value,
-        openingBalance: Number(document.getElementById('accOpening').value || 0),
-        bgColor: document.getElementById('accBg').value,
-        fgColor: document.getElementById('accFg').value
-      }]);
-      document.getElementById('btnCancelAccEdit').click();
-      toast_(currentLang === 'en' ? 'Account saved.' : 'Dompet disimpan.');
-      await window.bootApp();
-    } catch (err) { toast_(err.message); }
-  });
-
-  document.getElementById('categoryForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    try {
-      await apiCall_('saveCategory', [{
-        categoryId: document.getElementById('catEditId').value || undefined,
-        name: document.getElementById('catName').value.trim(),
-        type: document.getElementById('catType').value,
-        bgColor: document.getElementById('catBg').value,
-        fgColor: document.getElementById('catFg').value
-      }]);
-      document.getElementById('btnCancelCatEdit').click();
-      toast_(currentLang === 'en' ? 'Category saved.' : 'Kategori disimpan.');
-      await window.bootApp();
-    } catch (err) { toast_(err.message); }
-  });
-
-  document.getElementById('btnToggleLock').addEventListener('click', async () => {
-    const locked = APP_STATE.data.settings.book_locked === 'true';
-    try {
-      await apiCall_('setBookLocked', [!locked]);
-      await window.bootApp();
-    } catch (err) { toast_(err.message); }
-  });
-
-  document.getElementById('btnExportCsv').addEventListener('click', () => {
-    if (!APP_STATE.annual) return;
-    const rows = [['month', 'income', 'expense', 'net']].concat(
-      APP_STATE.annual.months.map(m => [m.month, m.income, m.expense, m.net])
-    );
-    const csv = rows.map(r => r.join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `jurnal-keuangan-${APP_STATE.annual.year}.csv`;
-    a.click();
-  });
-
-  document.getElementById('inviteForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    const perms = readPermCheckboxes_(document.getElementById('invitePermChecks'));
-    try {
-      await apiCall_('inviteUser', [
-        document.getElementById('invEmail').value.trim(),
-        document.getElementById('invName').value.trim(),
-        perms,
-        readAccountCheckboxes_(document.getElementById('inviteAccChecks'))
-      ]);
-      document.getElementById('inviteForm').reset();
-      toast_(currentLang === 'en' ? 'Invite & OTP sent!' : 'Undangan & OTP terkirim!');
-      loadUsersView_();
-    } catch (err) { toast_(err.message); }
-  });
-
-  document.getElementById('accessReqForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    const picked = [];
-    JK_PERM_KEYS.forEach(k => {
-      const box = document.querySelector(`#reqPermChecks input[data-perm="${k}"]`);
-      if (box && box.checked) picked.push(k);
+    base.querySelectorAll('input[placeholder], textarea[placeholder]').forEach(function (el) {
+      var ph = el.getAttribute('placeholder');
+      var next = translateText_(ph, lang, false);
+      if (next !== ph) el.setAttribute('placeholder', next);
     });
-    try {
-      await apiCall_('submitAccessRequest', [picked, document.getElementById('reqReason').value.trim()]);
-      document.getElementById('accessReqForm').reset();
-      toast_(currentLang === 'en' ? 'Request submitted!' : 'Permintaan terkirim!');
-      loadUsersView_();
-    } catch (err) { toast_(err.message); }
-  });
- 
-  ['txSearch', 'txFilterType', 'txFilterAccount'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.addEventListener(id === 'txSearch' ? 'input' : 'change', renderFilteredTxRows_);
-  });
-  const btnStyle = document.getElementById('btnStyle');
-  if (btnStyle) btnStyle.addEventListener('click', toggleStyle_);
 
-  const btnPdf = document.getElementById('btnExportPdf');
-  if (btnPdf) btnPdf.addEventListener('click', () => {
-    if (!APP_STATE.annual) return;
-    const months = t_('months');
-    const year = APP_STATE.annual.year;
-    const totInc = APP_STATE.annual.months.reduce((a, m) => a + m.income, 0);
-    const totExp = APP_STATE.annual.months.reduce((a, m) => a + m.expense, 0);
-    const rowsHtml = APP_STATE.annual.months.map(m => `
-      <tr>
-        <td>${esc_(months[m.month - 1])}</td>
-        <td style="text-align:right">${fmtRp_(m.income)}</td>
-        <td style="text-align:right">${fmtRp_(m.expense)}</td>
-        <td style="text-align:right">${fmtRp_(m.net)}</td>
-      </tr>`).join('');
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Jurnal Keuangan ${year}</title>
-      <style>body{font-family:system-ui,sans-serif;padding:24px;color:#0f172a}h1{margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border-bottom:1px solid #cbd5e1;padding:8px;font-size:13px;text-align:left}tfoot td{font-weight:700;border-top:2px solid #0f172a}</style>
-      </head><body><h1>Jurnal Keuangan · ${year}</h1><p>${esc_(APP_STATE.data.meta.version)}</p>
-      <table><thead><tr><th>${esc_(t_('month'))}</th><th style="text-align:right">${esc_(t_('kpi_income'))}</th><th style="text-align:right">${esc_(t_('kpi_expense'))}</th><th style="text-align:right">${esc_(t_('kpi_net'))}</th></tr></thead>
-      <tbody>${rowsHtml}</tbody>
-      <tfoot><tr><td>TOTAL</td><td style="text-align:right">${fmtRp_(totInc)}</td><td style="text-align:right">${fmtRp_(totExp)}</td><td style="text-align:right">${fmtRp_(totInc - totExp)}</td></tr></tfoot>
-      </table></body></html>`;
-    const win = window.open('', '_blank');
-    if (win) { win.document.write(html); win.document.close(); win.focus(); win.print(); }
-  });
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  applyI18n_();
-  initAuthUI_();
-  initAppEvents_();
-  if (getSessionToken_()) window.bootApp();
-  else showAuthScreen_('');
-});
-
-async function runRolloverYear_() {
-  const yearEl = document.getElementById('rolloverNextYear');
-  const lockEl = document.getElementById('rolloverLockOld');
-  const btn = document.getElementById('btnRolloverYear');
-  const resEl = document.getElementById('rolloverResult');
-  const nextYear = Number(yearEl && yearEl.value);
-  const lockOld = !!(lockEl && lockEl.checked);
-
-  if (!Number.isInteger(nextYear) || nextYear < 2026 || nextYear > 2100) {
-    toast_('Tahun baru tidak valid.');
-    return;
+    // Khusus tombol Logout di Pengaturan (hindari tabrakan dengan label Keluar)
+    var logoutBtn = document.getElementById('btnLogout');
+    if (logoutBtn) logoutBtn.textContent = (lang === 'en') ? 'Sign Out' : 'Keluar';
   }
 
-  const msg = 'Buat Spreadsheet baru untuk tahun ' + nextYear + '?' +
-    (lockOld ? '\n\nBuku tahun ini akan langsung DIKUNCI (read-only).' : '\n\nBuku tahun ini tetap terbuka & tidak dihapus.');
-  if (!confirm(msg)) return;
+  window.syncFullLanguage_ = function () { sweepLanguage_(document.body); };
 
-  if (btn) btn.disabled = true;
-  if (resEl) resEl.textContent = 'Sedang membuat buku tahun ' + nextYear + '... mohon tunggu sebentar.';
-  try {
-    const res = await apiCall_('rolloverToNextYear', [nextYear, lockOld]);
-    if (resEl) {
-      resEl.innerHTML = 'Berhasil membuat buku <b>' + esc_(String(res.newYear)) + '</b>: ' +
-        '<a href="' + esc_(res.url) + '" target="_blank" rel="noopener">Buka Spreadsheet ' + esc_(String(res.newYear)) + '</a>';
-    }
-    toast_('Buku tahun ' + nextYear + ' berhasil dibuat.');
-  } catch (e) {
-    if (resEl) resEl.textContent = 'Gagal: ' + (e.message || e);
-    toast_(e.message || String(e));
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
+  var origApply = window.applyI18n_;
+  window.applyI18n_ = function (lang) {
+    window.currentLang = (lang === 'en') ? 'en' : 'id';
+    if (typeof origApply === 'function') origApply(window.currentLang);
+    sweepLanguage_(document.body);
+    setTimeout(function () { sweepLanguage_(document.body); }, 60);
+  };
 
-async function loadBookYears_() {
-  const sels = [
-    document.getElementById('bookYearSelect'),
-    document.getElementById('topbarYearSelect')
-  ].filter(Boolean);
-  if (!sels.length || !isAdmin_()) return;
-  try {
-    const res = await apiCall_('listBookYears', []);
-    const years = (res && res.years) || [];
-    const html = years.map(y =>
-      `<option value="${esc_(y)}"${y === String(res.activeYear) ? ' selected' : ''}>${esc_(y)}</option>`
-    ).join('');
-    sels.forEach(s => { s.innerHTML = html; });
-  } catch (e) { /* diamkan jika belum ada */ }
-}
-
-async function switchBookYearFrom_(yr) {
-  if (!yr) return;
-  if (!confirm('Pindahkan buku aktif aplikasi ke tahun ' + yr + '?')) {
-    loadBookYears_();
-    return;
-  }
-  try {
-    await apiCall_('switchActiveBookYear', [yr]);
-    toast_('Berhasil pindah ke buku tahun ' + yr + '. Memuat ulang...');
-    if (window.bootApp) window.bootApp();
-    else location.reload();
-  } catch (e) {
-    toast_(e.message || String(e));
-    loadBookYears_();
-  }
-}
-
-async function switchBookYear_() {
-  const sel = document.getElementById('bookYearSelect');
-  const yr = sel ? sel.value : '';
-  if (!yr) return;
-  if (!confirm('Pindahkan buku aktif aplikasi ke tahun ' + yr + '?')) return;
-  try {
-    await apiCall_('switchActiveBookYear', [yr]);
-    toast_('Berhasil pindah ke buku tahun ' + yr + '. Memuat ulang...');
-    if (window.bootApp) window.bootApp();
-    else location.reload();
-  } catch (e) {
-    toast_(e.message || String(e));
-  }
-}
-
-function renderCategoryBreakdown_() {
-  const donutEl = document.getElementById('catDonutChart');
-  const listEl = document.getElementById('catBreakdownList');
-  if (!donutEl || !listEl) return;
-
-  const d = APP_STATE.data;
-  if (!d) return;
-  const txs = (d.transactions || d.txs || []).filter(t => t.status === 'active' && t.type === 'expense');
-  const cats = d.categories || [];
-  const catMap = new Map();
-  cats.forEach(c => catMap.set(c.categoryId, c));
-
-  const totals = new Map();
-  let grandTotal = 0;
-  txs.forEach(t => {
-    const amt = Number(t.amount || 0);
-    if (amt <= 0) return;
-    const key = t.categoryId || 'other';
-    totals.set(key, (totals.get(key) || 0) + amt);
-    grandTotal += amt;
+  var obsTimer = null;
+  var observer = new MutationObserver(function () {
+    clearTimeout(obsTimer);
+    obsTimer = setTimeout(function () { sweepLanguage_(document.body); }, 40);
   });
 
-  if (grandTotal <= 0) {
-    donutEl.innerHTML = `<div class="muted small" style="display:flex;align-items:center;justify-content:center;height:100%">-</div>`;
-    listEl.innerHTML = `<div class="muted small">Belum ada pengeluaran bulan ini.</div>`;
-    return;
-  }
-
-  const rows = Array.from(totals.entries())
-    .map(([id, amt]) => {
-      const c = catMap.get(id);
-      return {
-        name: c ? c.name : (id === 'other' ? 'Lainnya' : id),
-        color: (c && c.bgColor) ? c.bgColor : '#64748b',
-        amount: amt,
-        pct: (amt / grandTotal) * 100
-      };
-    })
-    .sort((a, b) => b.amount - a.amount);
-
-  const r = 64, circ = 2 * Math.PI * r;
-  let offset = 0;
-  const segs = rows.map(x => {
-    const len = (x.amount / grandTotal) * circ;
-    const svgSeg = `<circle cx="90" cy="90" r="${r}" fill="none" stroke="${esc_(x.color)}" stroke-width="26" stroke-dasharray="${len.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" />`;
-    offset += len;
-    return svgSeg;
-  }).join('');
-
-  donutEl.innerHTML = `
-    <svg viewBox="0 0 180 180" width="180" height="180" style="transform:rotate(-90deg)">
-      <circle cx="90" cy="90" r="${r}" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="26" />
-      ${segs}
-    </svg>`;
-
-  listEl.innerHTML = rows.map(x => `
-    <div style="display:flex;align-items:center;gap:8px;font-size:13px">
-      <span style="width:10px;height:10px;border-radius:50%;background:${esc_(x.color)};flex:0 0 auto"></span>
-      <span style="flex:1">${esc_(x.name)}</span>
-      <span class="muted small">${x.pct.toFixed(1)}%</span>
-      <strong style="white-space:nowrap">${fmtRp_(x.amount)}</strong>
-    </div>`).join('');
-}
-
+  document.addEventListener('DOMContentLoaded', function () {
+    sweepLanguage_(document.body);
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+})();
+})();
 </script>

@@ -15,6 +15,10 @@ const JK_I18N = {
     change_email: 'Ganti Email',
     toggle_theme: 'Tema',
     nav_dashboard: 'Beranda',
+    nav_home: 'Beranda',
+    nav_analytics: 'Analitik',
+    nav_wallets: 'Dompet',
+    nav_history: 'Riwayat',
     nav_transactions: 'Transaksi',
     nav_reports: 'Laporan',
     nav_settings: 'Pengaturan',
@@ -22,13 +26,31 @@ const JK_I18N = {
     logout: 'Keluar',
     book_locked: 'Buku Terkunci',
     refresh: 'Muat Ulang',
+    available_balance: 'Saldo Tersedia',
+    income_short: 'Pemasukan',
+    expense_short: 'Pengeluaran',
+    budget_left: 'Sisa Budget',
+    budget_usage: 'Pemakaian Budget',
+    qa_expense: 'Keluar',
+    qa_income: 'Masuk',
+    qa_transfer: 'Mutasi',
+    qa_annual: 'Tahunan',
+    today_tx_title: 'Transaksi Hari Ini',
+    see_all: 'Lihat semua',
+    detail: 'Detail',
+    mode_monthly: 'Bulanan',
+    mode_annual: 'Rekap Tahunan',
+    cat_proportion_title: 'Proporsi Pengeluaran',
+    budget_vs_actual_title: 'Realisasi vs Budget Kategori',
+    annual_chart_title: 'Tren Bulanan',
+    annual_table_title: 'Tabel Rekap 12 Bulan',
     kpi_income: 'Pemasukan Bulan Ini',
     kpi_expense: 'Pengeluaran Bulan Ini',
     kpi_net: 'Arus Kas Bersih',
     accounts_title: 'Saldo Dompet',
     budget_gauge_title: 'Realisasi Budget Bulanan',
     budget_settings_title: 'Atur Budget Bulanan',
-    tx_add_title: 'Tambah Transaksi',
+    tx_add_title: 'Catat Transaksi',
     tx_edit_title: 'Edit Transaksi',
     date: 'Tanggal',
     type: 'Jenis',
@@ -43,20 +65,66 @@ const JK_I18N = {
     note: 'Keterangan',
     save: 'Simpan',
     cancel: 'Batal',
+    confirm: 'Ya, Lanjutkan',
     tx_list_title: 'Riwayat Transaksi Bulan Ini',
+    tx_count: 'Transaksi',
+    filter_all: 'Semua',
+    filter_today: 'Hari Ini',
     filter_all_types: 'Semua Jenis',
     filter_all_accounts: 'Semua Dompet',
     debt_ledger_title: 'Ringkasan Hutang & Piutang (Per Pihak)',
+    receivable_title: 'Piutang',
     receivables_title: 'Piutang (Receivables)',
+    debt_title: 'Hutang',
     debts_title: 'Hutang (Debts)',
     party_col: 'Pihak',
+    col_opening: 'Awal',
+    col_added: 'Tambah',
+    col_repaid: 'Bayar',
+    col_balance: 'Sisa',
     balance_col: 'Sisa',
     account: 'Dompet',
+    wallet: 'Dompet',
+    total_wallet_balance: 'Total Saldo Dompet',
     actions: 'Aksi',
     annual_report_title: 'Rekap Arus Kas Tahunan',
+    export_title: 'Ekspor Laporan',
     export_csv: 'Unduh CSV',
     export_pdf: 'Cetak / PDF',
     month: 'Bulan',
+    appearance_section: 'Tampilan & Bahasa',
+    theme_and_style: 'Tema, Warna & Gaya Kartu',
+    card_style: 'Gaya Tampilan',
+    color_mode: 'Mode Warna',
+    accent_tone: 'Warna Aksen',
+    language: 'Bahasa',
+    master_data_section: 'Kategori, Dompet & Budget',
+    manage_categories: 'Kelola Kategori',
+    add_category: 'Tambah Kategori',
+    manage_wallets: 'Kelola Dompet',
+    add_wallet: 'Tambah Dompet',
+    manage_budgets: 'Atur Budget Bulanan',
+    access_section: 'Akses & Pengguna',
+    request_access_desc: 'Butuh akses tambahan? Kirim permintaan ke Super Admin.',
+    send_request: 'Kirim Permintaan',
+    invite_user: 'Undang Pengguna',
+    invite: 'Undang',
+    user_list: 'Daftar Pengguna',
+    access_requests: 'Permintaan Akses',
+    system_section: 'Sistem & Tahun Buku',
+    active_book_year: 'Tahun Buku Aktif',
+    lock_book: 'Kunci Buku',
+    lock_book_desc: 'Cegah perubahan transaksi pada buku aktif.',
+    rollover_title: 'Tutup Buku & Buat Tahun Baru',
+    rollover_desc: 'Memindahkan saldo akhir dompet, piutang/hutang, kategori, dan budget ke file tahun berikutnya.',
+    lock_old_book: 'Kunci buku lama',
+    run_rollover: 'Buat Buku Tahun Baru',
+    pick_year: 'Pilih Tahun Buku',
+    pick_month: 'Pilih Bulan',
+    name: 'Nama',
+    group: 'Grup',
+    color: 'Warna',
+    opening_balance: 'Saldo Awal',
     book_lock_title: 'Kunci Tahun Buku (Admin)',
     book_lock_desc: 'Saat terkunci, semua perubahan transaksi dan master diblokir oleh server.',
     accounts_master_title: 'Master Dompet (Tanpa Batas)',
@@ -83,29 +151,8 @@ const JK_I18N = {
     perm_master_manage: 'Kelola dompet & kategori',
     perm_balance_adjust: 'Penyesuaian saldo',
     perm_backup_manage: 'Kelola backup',
-    annual_income: 'Pemasukan',
-    annual_expense: 'Pengeluaran',
-    annual_income: 'Pemasukan',
-    annual_expense: 'Pengeluaran',
-    set_profile_title: 'Profil',
-    set_appearance_title: 'Bahasa & Tampilan',
-    set_appearance_meta: 'ID / EN · Tema · Gaya',
-    set_master_title: 'Dompet & Kategori',
-    set_master_meta: 'Master akun & warna',
-    set_budget_meta: 'Target per kategori',
-    set_access_title: 'Akses & User',
-    set_access_meta: 'OTP · Izin · Permintaan',
-    set_rollover_title: 'Tutup Buku & Tahun Baru',
-    set_rollover_meta: 'Kunci · Rollover · 2026 / 2027',
-    btn_switch_lang: 'Ganti Bahasa (ID / EN)',
-    btn_switch_theme: 'Ganti Tema (Light / Dark)',
-    btn_switch_tone: 'Ganti Warna Aksen',
-    btn_switch_style: 'Ganti Gaya (Classic / Glass)',
-    btn_create_year: 'Buat Buku Tahun Baru',
-    btn_switch_year: 'Pindah Tahun',
-    label_new_year: 'Tahun baru:',
-    label_lock_after: 'Kunci buku tahun ini setelah selesai',
-    label_active_year: 'Buku tahun aktif:',
+    annual_income: 'Masuk Setahun',
+    annual_expense: 'Keluar Setahun',
     loading_text: 'Memuat...'
   },
   en: {
@@ -116,7 +163,11 @@ const JK_I18N = {
     verify_otp: 'Verify & Sign In',
     change_email: 'Change Email',
     toggle_theme: 'Theme',
-    nav_dashboard: 'Dashboard',
+    nav_dashboard: 'Home',
+    nav_home: 'Home',
+    nav_analytics: 'Analytics',
+    nav_wallets: 'Wallets',
+    nav_history: 'History',
     nav_transactions: 'Transactions',
     nav_reports: 'Reports',
     nav_settings: 'Settings',
@@ -124,13 +175,31 @@ const JK_I18N = {
     logout: 'Sign Out',
     book_locked: 'Book Locked',
     refresh: 'Refresh',
+    available_balance: 'Available Balance',
+    income_short: 'Income',
+    expense_short: 'Expense',
+    budget_left: 'Budget Left',
+    budget_usage: 'Budget Usage',
+    qa_expense: 'Expense',
+    qa_income: 'Income',
+    qa_transfer: 'Transfer',
+    qa_annual: 'Annual',
+    today_tx_title: "Today's Transactions",
+    see_all: 'See all',
+    detail: 'Details',
+    mode_monthly: 'Monthly',
+    mode_annual: 'Annual Recap',
+    cat_proportion_title: 'Expense Breakdown',
+    budget_vs_actual_title: 'Actual vs Budget by Category',
+    annual_chart_title: 'Monthly Trend',
+    annual_table_title: '12-Month Summary Table',
     kpi_income: 'Monthly Income',
     kpi_expense: 'Monthly Expense',
     kpi_net: 'Net Cashflow',
     accounts_title: 'Account Balances',
     budget_gauge_title: 'Monthly Budget Progress',
     budget_settings_title: 'Monthly Budget Targets',
-    tx_add_title: 'Add Transaction',
+    tx_add_title: 'Record Transaction',
     tx_edit_title: 'Edit Transaction',
     date: 'Date',
     type: 'Type',
@@ -138,27 +207,73 @@ const JK_I18N = {
     type_income: 'Income',
     type_transfer: 'Transfer',
     category: 'Category',
-    from_account: 'From Account',
-    to_account: 'To Account',
+    from_account: 'From Wallet',
+    to_account: 'To Wallet',
     amount: 'Amount',
     party_name: 'Party (optional)',
     note: 'Note',
     save: 'Save',
     cancel: 'Cancel',
+    confirm: 'Yes, Continue',
     tx_list_title: 'Transactions This Month',
+    tx_count: 'Transactions',
+    filter_all: 'All',
+    filter_today: 'Today',
     filter_all_types: 'All Types',
-    filter_all_accounts: 'All Accounts',
+    filter_all_accounts: 'All Wallets',
     debt_ledger_title: 'Debt & Receivable Summary (By Party)',
+    receivable_title: 'Receivables',
     receivables_title: 'Receivables',
+    debt_title: 'Debts',
     debts_title: 'Debts',
     party_col: 'Party',
+    col_opening: 'Opening',
+    col_added: 'Added',
+    col_repaid: 'Repaid',
+    col_balance: 'Balance',
     balance_col: 'Balance',
-    account: 'Account',
+    account: 'Wallet',
+    wallet: 'Wallet',
+    total_wallet_balance: 'Total Wallet Balance',
     actions: 'Actions',
     annual_report_title: 'Annual Cashflow Summary',
+    export_title: 'Export Report',
     export_csv: 'Export CSV',
     export_pdf: 'Print / PDF',
     month: 'Month',
+    appearance_section: 'Display & Language',
+    theme_and_style: 'Theme, Accent & Card Style',
+    card_style: 'Card Style',
+    color_mode: 'Color Mode',
+    accent_tone: 'Accent Color',
+    language: 'Language',
+    master_data_section: 'Categories, Wallets & Budgets',
+    manage_categories: 'Manage Categories',
+    add_category: 'Add Category',
+    manage_wallets: 'Manage Wallets',
+    add_wallet: 'Add Wallet',
+    manage_budgets: 'Monthly Budgets',
+    access_section: 'Access & Users',
+    request_access_desc: 'Need extra access? Send a request to the Super Admin.',
+    send_request: 'Send Request',
+    invite_user: 'Invite User',
+    invite: 'Invite',
+    user_list: 'User List',
+    access_requests: 'Access Requests',
+    system_section: 'System & Book Year',
+    active_book_year: 'Active Book Year',
+    lock_book: 'Lock Book',
+    lock_book_desc: 'Prevent transaction edits on the active book.',
+    rollover_title: 'Year-End Close & New Book',
+    rollover_desc: 'Carry ending wallet balances, receivables/debts, categories, and budgets into the next year.',
+    lock_old_book: 'Lock old book',
+    run_rollover: 'Create Next Year Book',
+    pick_year: 'Choose Book Year',
+    pick_month: 'Choose Month',
+    name: 'Name',
+    group: 'Group',
+    color: 'Color',
+    opening_balance: 'Opening Balance',
     book_lock_title: 'Lock Accounting Year (Admin)',
     book_lock_desc: 'When locked, all transaction and master changes are blocked server-side.',
     accounts_master_title: 'Accounts Master (Unlimited)',
@@ -185,41 +300,23 @@ const JK_I18N = {
     perm_master_manage: 'Manage accounts & categories',
     perm_balance_adjust: 'Adjust balances',
     perm_backup_manage: 'Manage backups',
-    annual_income: 'Income',
-    annual_expense: 'Expense',
-    annual_income: 'Income',
-    annual_expense: 'Expense',
-    set_profile_title: 'Profile',
-    set_appearance_title: 'Language & Display',
-    set_appearance_meta: 'ID / EN · Theme · Style',
-    set_master_title: 'Accounts & Categories',
-    set_master_meta: 'Master items & colors',
-    set_budget_meta: 'Monthly targets',
-    set_access_title: 'Access & Users',
-    set_access_meta: 'OTP · Permissions · Requests',
-    set_rollover_title: 'Year-End Close & New Year',
-    set_rollover_meta: 'Lock · Rollover · 2026 / 2027',
-    btn_switch_lang: 'Switch Language (ID / EN)',
-    btn_switch_theme: 'Switch Theme (Light / Dark)',
-    btn_switch_tone: 'Switch Accent Color',
-    btn_switch_style: 'Switch Style (Classic / Glass)',
-    btn_create_year: 'Create New Year Book',
-    btn_switch_year: 'Switch Year',
-    label_new_year: 'New year:',
-    label_lock_after: 'Lock current year after creating',
-    label_active_year: 'Active book year:',
+    annual_income: 'Annual Income',
+    annual_expense: 'Annual Expense',
     loading_text: 'Loading...'
   }
 };
 
-let currentLang = localStorage.getItem('jk_v1_lang') || 'id';
+var currentLang = localStorage.getItem('jk_v1_lang') || 'id';
 
 function t_(key) {
   const dict = JK_I18N[currentLang] || JK_I18N.id;
-  return dict[key] !== undefined ? dict[key] : key;
+  if (dict[key] !== undefined) return dict[key];
+  if (JK_I18N.id[key] !== undefined) return JK_I18N.id[key];
+  return null;
 }
 
-function applyI18n_() {
+function applyI18n_(lang) {
+  if (lang === 'en' || lang === 'id') currentLang = lang;
   document.documentElement.lang = currentLang;
   document.querySelectorAll('[data-i18n]').forEach(el => {
     const key = el.getAttribute('data-i18n');
@@ -232,7 +329,7 @@ function toggleLang_() {
   currentLang = currentLang === 'id' ? 'en' : 'id';
   localStorage.setItem('jk_v1_lang', currentLang);
   applyI18n_();
-  if (typeof window.onLangChanged === 'function') window.onLangChanged();
+  if (typeof window.onLangChanged === 'function') window.onLangChanged(currentLang);
 }
 
 function toggleTheme_() {
@@ -242,11 +339,11 @@ function toggleTheme_() {
   localStorage.setItem('jk_v1_theme', next);
 }
 
-const TONE_LIST = ['emerald', 'blue', 'amber', 'violet'];
-const TONE_LABELS = { emerald: 'Emerald', blue: 'Blue', amber: 'Amber', violet: 'Violet' };
+const TONE_LIST = ['blue', 'emerald', 'violet', 'amber'];
+const TONE_LABELS = { blue: 'Blue', emerald: 'Emerald', violet: 'Violet', amber: 'Amber' };
 
 function applyTone_(tone) {
-  const valid = TONE_LIST.includes(tone) ? tone : 'emerald';
+  const valid = TONE_LIST.includes(tone) ? tone : 'blue';
   document.documentElement.setAttribute('data-tone', valid);
   localStorage.setItem('jk_v1_tone', valid);
   const label = TONE_LABELS[valid];
@@ -257,7 +354,7 @@ function applyTone_(tone) {
 }
 
 function cycleTone_() {
-  const cur = document.documentElement.getAttribute('data-tone') || 'emerald';
+  const cur = document.documentElement.getAttribute('data-tone') || 'blue';
   const next = TONE_LIST[(TONE_LIST.indexOf(cur) + 1) % TONE_LIST.length];
   applyTone_(next);
 }
@@ -277,7 +374,7 @@ function toggleStyle_() {
 
 (function initPrefs() {
   const savedTheme = localStorage.getItem('jk_v1_theme') || 'light';
-  const savedTone = localStorage.getItem('jk_v1_tone') || 'emerald';
+  const savedTone = localStorage.getItem('jk_v1_tone') || 'blue';
   document.documentElement.setAttribute('data-theme', savedTheme);
   document.documentElement.setAttribute('data-tone', savedTone);
   document.addEventListener('DOMContentLoaded', () => applyTone_(savedTone));

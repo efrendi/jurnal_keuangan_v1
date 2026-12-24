@@ -44,7 +44,6 @@ function journalApi(method, args, sessionToken) {
     getBootstrapData: (month) => getBootstrapData_(actor, month),
     createTransaction: (payload) => createTransaction_(actor, payload),
     updateTransaction: (txId, payload) => updateTransaction_(actor, txId, payload),
-    deleteTransaction: (txId) => deleteTransaction_(actor, txId),
     saveAccount: (payload) => saveAccount_(actor, payload),
     saveCategory: (payload) => saveCategory_(actor, payload),
     saveBudget: (year, month, categoryId, amount) => saveBudget_(actor, year, month, categoryId, amount),
@@ -59,7 +58,20 @@ function journalApi(method, args, sessionToken) {
     getDebtLedger: () => getDebtLedger_(actor),
     rolloverToNextYear: (nextYear, lockOldBook) => rolloverToNextYear_(actor, nextYear, !!lockOldBook),
     listBookYears: () => listBookYears_(actor),
-    switchActiveBookYear: (targetYear) => switchActiveBookYear_(actor, targetYear)
+    switchActiveBookYear: (targetYear) => switchActiveBookYear_(actor, targetYear),
+  deleteAccount: (a, b) => {
+    const raw = Array.isArray(a) ? a[0] : (typeof a === 'string' || (a && typeof a === 'object') ? a : (Array.isArray(b) ? b[0] : b));
+    const accountId = (raw && typeof raw === 'object') ? (raw.accountId || raw.id) : String(raw || '').trim();
+    if (!accountId) throw new Error('accountId is required');
+    return deleteAccount_(accountId);
+  },
+
+  deleteCategory: (a, b) => {
+    const raw = Array.isArray(a) ? a[0] : (typeof a === 'string' || (a && typeof a === 'object') ? a : (Array.isArray(b) ? b[0] : b));
+    const categoryId = (raw && typeof raw === 'object') ? (raw.categoryId || raw.id) : String(raw || '').trim();
+    if (!categoryId) throw new Error('categoryId is required');
+    return deleteCategory_(categoryId);
+  },
   };
 
   if (!Object.prototype.hasOwnProperty.call(authRoutes, method)) {

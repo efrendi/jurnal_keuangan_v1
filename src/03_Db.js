@@ -758,3 +758,41 @@ function switchActiveBookYear_(actor, targetYear) {
   props.setProperty(PROP_KEYS.SPREADSHEET_ID, targetId);
   return { ok: true, activeYear: yr, spreadsheetId: targetId };
 }
+
+function deleteAccount_(accountId) {
+  return withLock_(() => {
+    const ss = getBook_();
+    const sh = ss.getSheetByName(TABS.ACCOUNTS);
+    if (!sh) throw new Error('TAB_MISSING: Accounts');
+    const headers = HEADERS[TABS.ACCOUNTS] || [];
+    const activeCol = headers.indexOf('is_active') + 1;
+    const rows = sh.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]) === String(accountId)) {
+        if (activeCol > 0) sh.getRange(i + 1, activeCol).setValue(false);
+        else sh.deleteRow(i + 1);
+        return { ok: true, accountId: String(accountId) };
+      }
+    }
+    throw new Error('ACCOUNT_NOT_FOUND');
+  });
+}
+
+function deleteCategory_(categoryId) {
+  return withLock_(() => {
+    const ss = getBook_();
+    const sh = ss.getSheetByName(TABS.CATEGORIES);
+    if (!sh) throw new Error('TAB_MISSING: Categories');
+    const headers = HEADERS[TABS.CATEGORIES] || [];
+    const activeCol = headers.indexOf('is_active') + 1;
+    const rows = sh.getDataRange().getValues();
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]) === String(categoryId)) {
+        if (activeCol > 0) sh.getRange(i + 1, activeCol).setValue(false);
+        else sh.deleteRow(i + 1);
+        return { ok: true, categoryId: String(categoryId) };
+      }
+    }
+    throw new Error('CATEGORY_NOT_FOUND');
+  });
+}
