@@ -318,4 +318,71 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .color-input { width: 42px; height: 38px; padding: 2px; border-radius: 10px; border: 1.5px solid var(--input-border); background: var(--input-bg); cursor: pointer; }
 .budget-input-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 9px; }
 .budget-edit-item { display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+
+/* Glassmorphism style mode (tanpa backdrop-filter di .sidebar agar fixed bottom nav mobile tetap menempel di bawah layar) */
+html[data-style="glass"] body {
+  background: radial-gradient(circle at 10% 10%, var(--accent-soft), transparent 45%), var(--bg);
+}
+html[data-style="glass"] .card,
+html[data-style="glass"] .auth-card {
+  background: color-mix(in srgb, var(--surface) 74%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+@media (min-width: 781px) {
+  html[data-style="glass"] .sidebar {
+    background: color-mix(in srgb, var(--surface) 74%, transparent);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+  }
+}
+html[data-style="glass"] .kpi-grid .kpi:nth-child(3) {
+  background: var(--hero-bg);
+}
+.table td.right { white-space: nowrap; }
+.table tfoot td { font-weight: 800; border-top: 2px solid var(--border); border-bottom: none; }
+
+/* Compact collapsible accordion cards (Pengaturan) */
+details.acc-card {
+  padding: 0;
+  overflow: hidden;
+}
+details.acc-card > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-weight: 700;
+  user-select: none;
+}
+details.acc-card > summary::-webkit-details-marker {
+  display: none;
+}
+details.acc-card > summary .acc-meta {
+  font-weight: 500;
+  font-size: 12px;
+  color: var(--muted, #64748b);
+  margin-left: auto;
+  margin-right: 8px;
+}
+details.acc-card > summary::after {
+  content: "▸";
+  font-size: 13px;
+  color: var(--muted, #64748b);
+  transition: transform 0.18s ease;
+}
+details.acc-card[open] > summary::after {
+  transform: rotate(90deg);
+}
+details.acc-card > .acc-body {
+  padding: 0 16px 16px;
+  border-top: 1px solid var(--border, rgba(148, 163, 184, 0.25));
+}
+details.acc-card > .acc-body > :first-child {
+  margin-top: 14px;
+}
+
 </style>

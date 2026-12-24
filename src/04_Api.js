@@ -55,7 +55,11 @@ function journalApi(method, args, sessionToken) {
     submitAccessRequest: (requestedPerms, reason) => submitAccessRequest_(actor, requestedPerms, reason),
     listAccessRequests: () => listAccessRequests_(actor),
     reviewAccessRequest: (requestId, decision, reviewNote) => reviewAccessRequest_(actor, requestId, decision, reviewNote),
-    getAnnualSummary: (year) => getAnnualSummary_(actor, year)
+    getAnnualSummary: (year) => getAnnualSummary_(actor, year),
+    getDebtLedger: () => getDebtLedger_(actor),
+    rolloverToNextYear: (nextYear, lockOldBook) => rolloverToNextYear_(actor, nextYear, !!lockOldBook),
+    listBookYears: () => listBookYears_(actor),
+    switchActiveBookYear: (targetYear) => switchActiveBookYear_(actor, targetYear)
   };
 
   if (!Object.prototype.hasOwnProperty.call(authRoutes, method)) {

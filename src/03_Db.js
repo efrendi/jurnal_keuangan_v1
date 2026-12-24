@@ -461,3 +461,295 @@ function deleteTransaction_(actor, txId) {
     return { txId, status: 'deleted' };
   });
 }
+/* ==================== DEBT & RECEIVABLE LEDGER ==================== */
+
+function getDebtLedger_(actor) {
+  requirePerm_(actor, 'report_view');
+  const ss = getBook_();
+  const accounts = readAccountsAll_(ss).filter(a => accountAllowedForUser_(actor, a.accountId));
+  const recIds = new Set(accounts.filter(a => a.group === 'receivable').map(a => a.accountId));
+  const debtIds = new Set(accounts.filter(a => a.group === 'debt').map(a => a.accountId));
+
+  const recMap = new Map();
+  const debtMap = new Map();
+  const ensure = (map, party) => {
+    const key = String(party || '').trim() || '(Tanpa Pihak)';
+    if (!map.has(key)) map.set(key, { party: key, opening: 0, added: 0, repaid: 0, balance: 0 });
+    return map.get(key);
+  };
+
+  // 1. Seed opening balances from previous year (Debt_Opening tab)
+  const opSh = ss.getSheetByName(TABS.DEBT_OPENING);
+  if (opSh && opSh.getLastRow() >= 2) {
+    const opRows = opSh.getRange(2, 1, opSh.getLastRow() - 1, 4).getValues();
+    opRows.forEach(r => {
+      const party = String(r[0] || '').trim();
+      const kind = String(r[1] || '').trim().toLowerCase();
+      const bal = Number(r[2] || 0);
+      if (!party || !Number.isFinite(bal) || bal === 0) return;
+      if (kind === 'receivable') {
+        const x = ensure(recMap, party);
+        x.opening += bal; x.balance += bal;
+      } else if (kind === 'debt') {
+        const x = ensure(debtMap, party);
+        x.opening += bal; x.balance += bal;
+      }
+    });
+  }
+
+  // 2. Layer all active transactions from the current year
+  const txAll = readTransactionsAll_(ss).filter(t => t.status === 'active');
+  const visible = txAll.filter(t => {
+    if (actor.role !== 'admin' && actor.permissions.tx_own_only && t.createdBy !== actor.email) return false;
+    return accountAllowedForUser_(actor, t.fromAccountId) && accountAllowedForUser_(actor, t.toAccountId);
+  });
+
+  visible.forEach(t => {
+    if (recIds.has(t.toAccountId)) {
+      const r = ensure(recMap, t.partyName);
+      r.added += t.amount; r.balance += t.amount;
+    }
+    if (recIds.has(t.fromAccountId)) {
+      const r = ensure(recMap, t.partyName);
+      r.repaid += t.amount; r.balance -= t.amount;
+    }
+    if (debtIds.has(t.fromAccountId)) {
+      const d = ensure(debtMap, t.partyName);
+      d.added += t.amount; d.balance += t.amount;
+    }
+    if (debtIds.has(t.toAccountId)) {
+      const d = ensure(debtMap, t.partyName);
+      d.repaid += t.amount; d.balance -= t.amount;
+    }
+  });
+
+  const roundList = (map) => Array.from(map.values())
+    .map(x => ({
+      party: x.party,
+      opening: Math.round(x.opening * 100) / 100,
+      added: Math.round(x.added * 100) / 100,
+      repaid: Math.round(x.repaid * 100) / 100,
+      balance: Math.round(x.balance * 100) / 100
+    }))
+    .sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance));
+
+  return {
+    receivables: roundList(recMap),
+    debts: roundList(debtMap)
+  };
+}
+/**
+ * Rollover ledger to nextYear by cloning current book:
+ * - Updates Accounts opening_balance to ending balance of current year
+ * - Replaces Debt_Opening with non-zero ending balances per party
+ * - Clears Transactions, Access_Requests, Audit_Log (adds 1 rollover log)
+ * - Shifts Budgets year to nextYear as starting template
+ * - Updates Settings (book_year, book_locked=FALSE, lock_revision=0)
+ * - Stores { year: spreadsheetId } in ScriptProperties (YEAR_BOOKS_JSON)
+ */
+function rolloverToNextYear_(actor, nextYear, lockOldBook) {
+  if (!actor || actor.role !== 'admin') {
+    throw new Error('Hanya Super Admin yang dapat membuat buku tahun baru.');
+  }
+  const yr = Number(nextYear);
+  if (!Number.isInteger(yr) || yr < 2000 || yr > 2100) {
+    throw new Error('Tahun buku tidak valid.');
+  }
+
+  const props = PropertiesService.getScriptProperties();
+  let yearMap = {};
+  try {
+    yearMap = JSON.parse(props.getProperty('YEAR_BOOKS_JSON') || '{}');
+  } catch (e) { yearMap = {}; }
+
+  const oldSs = getBook_();
+  const oldId = oldSs.getId();
+  const oldYear = Number(getSettingValue_(oldSs, 'book_year') || (yr - 1));
+  if (!yearMap[String(oldYear)]) yearMap[String(oldYear)] = oldId;
+  if (yearMap[String(yr)]) {
+    throw new Error('Buku untuk tahun ' + yr + ' sudah ada.');
+  }
+
+  // 1. Hitung saldo akhir per akun dari buku lama
+  const accounts = readAccountsAll_(oldSs);
+  const balMap = new Map();
+  accounts.forEach(a => balMap.set(a.accountId, Number(a.openingBalance || 0)));
+
+  const txActive = readTransactionsAll_(oldSs).filter(t => t.status === 'active');
+  txActive.forEach(t => {
+    const amt = Number(t.amount || 0);
+    if (t.fromAccountId && balMap.has(t.fromAccountId)) {
+      balMap.set(t.fromAccountId, balMap.get(t.fromAccountId) - amt);
+    }
+    if (t.toAccountId && balMap.has(t.toAccountId)) {
+      balMap.set(t.toAccountId, balMap.get(t.toAccountId) + amt);
+    }
+  });
+
+  // 2. Hitung saldo akhir Hutang & Piutang per pihak
+  const debtLedger = getDebtLedger_(actor);
+  const nowIso = new Date().toISOString();
+
+  // 3. Gandakan spreadsheet lama agar semua rumus & tab tetap identik
+  const baseTitle = oldSs.getName().replace(/\s*\(\d{4}\)\s*$/, '').trim();
+  const newSs = oldSs.copy(baseTitle + ' (' + yr + ')');
+  const newId = newSs.getId();
+
+  // 4. Update Accounts opening_balance di buku baru
+  const accSh = newSs.getSheetByName(TABS.ACCOUNTS);
+  if (accSh && accSh.getLastRow() >= 2) {
+    const n = accSh.getLastRow() - 1;
+    const accRows = accSh.getRange(2, 1, n, 4).getValues();
+    const newOpening = accRows.map(r => {
+      const id = String(r[0] || '').trim();
+      const endBal = balMap.has(id) ? Math.round(balMap.get(id) * 100) / 100 : Number(r[3] || 0);
+      return [endBal];
+    });
+    accSh.getRange(2, 4, n, 1).setValues(newOpening);
+  }
+
+  // 5. Ganti isi Debt_Opening dengan sisa akhir per pihak
+  const opSh = newSs.getSheetByName(TABS.DEBT_OPENING);
+  if (opSh) {
+    if (opSh.getLastRow() >= 2) {
+      opSh.getRange(2, 1, opSh.getLastRow() - 1, Math.max(opSh.getLastColumn(), 5)).clearContent();
+    }
+    const carryRows = [];
+    (debtLedger.receivables || []).forEach(x => {
+      if (Number(x.balance || 0) !== 0) {
+        carryRows.push([x.party, 'receivable', Number(x.balance), 'Saldo awal dari ' + oldYear, nowIso]);
+      }
+    });
+    (debtLedger.debts || []).forEach(x => {
+      if (Number(x.balance || 0) !== 0) {
+        carryRows.push([x.party, 'debt', Number(x.balance), 'Saldo awal dari ' + oldYear, nowIso]);
+      }
+    });
+    if (carryRows.length > 0) {
+      opSh.getRange(2, 1, carryRows.length, 5).setValues(carryRows);
+    }
+  }
+
+  // 6. Kosongkan Transactions di buku baru
+  const txSh = newSs.getSheetByName(TABS.TRANSACTIONS);
+  if (txSh && txSh.getLastRow() >= 2) {
+    txSh.getRange(2, 1, txSh.getLastRow() - 1, Math.max(txSh.getLastColumn(), 14)).clearContent();
+  }
+
+  // 7. Geser tahun pada template Budgets di buku baru
+  const bSh = newSs.getSheetByName(TABS.BUDGETS);
+  if (bSh && bSh.getLastRow() >= 2) {
+    const n = bSh.getLastRow() - 1;
+    const bRows = bSh.getRange(2, 1, n, 7).getValues();
+    const nextBRows = bRows.map(r => {
+      const m = Number(r[2] || 1);
+      const catId = String(r[3] || '').trim();
+      const mm = String(m).padStart(2, '0');
+      return [yr + '-' + mm + '|' + catId, yr, m, catId, Number(r[4] || 0), actor.email, nowIso];
+    });
+    bSh.getRange(2, 1, n, 7).setValues(nextBRows);
+  }
+
+  // 8. Kosongkan Access_Requests di buku baru
+  const reqSh = newSs.getSheetByName(TABS.ACCESS_REQUESTS);
+  if (reqSh && reqSh.getLastRow() >= 2) {
+    reqSh.getRange(2, 1, reqSh.getLastRow() - 1, Math.max(reqSh.getLastColumn(), 10)).clearContent();
+  }
+
+  // 9. Update Settings di buku baru
+  const setSh = newSs.getSheetByName(TABS.SETTINGS);
+  if (setSh && setSh.getLastRow() >= 2) {
+    const n = setSh.getLastRow() - 1;
+    const sRows = setSh.getRange(2, 1, n, 4).getValues();
+    sRows.forEach(r => {
+      const k = String(r[0] || '').trim();
+      if (k === 'book_year') { r[1] = yr; r[3] = nowIso; }
+      else if (k === 'book_locked') { r[1] = false; r[3] = nowIso; }
+      else if (k === 'lock_revision') { r[1] = 0; r[3] = nowIso; }
+    });
+    setSh.getRange(2, 1, n, 4).setValues(sRows);
+  }
+
+  // 10. Reset Audit_Log buku baru + catat 1 baris rollover
+  const audSh = newSs.getSheetByName(TABS.AUDIT_LOG);
+  if (audSh) {
+    if (audSh.getLastRow() >= 2) {
+      audSh.getRange(2, 1, audSh.getLastRow() - 1, Math.max(audSh.getLastColumn(), 8)).clearContent();
+    }
+    audSh.getRange(2, 1, 1, 8).setValues([[
+      Utilities.getUuid(),
+      nowIso,
+      actor.email,
+      'rollover_year',
+      'book',
+      String(yr),
+      JSON.stringify({ fromYear: oldYear, fromSpreadsheetId: oldId }),
+      JSON.stringify({ toYear: yr, carriedDebts: (debtLedger.receivables || []).length + (debtLedger.debts || []).length })
+    ]]);
+  }
+
+  // 11. Simpan mapping tahun ke ScriptProperties
+  yearMap[String(yr)] = newId;
+  props.setProperty('YEAR_BOOKS_JSON', JSON.stringify(yearMap));
+
+  // Opsional: kunci buku lama jika diminta
+  if (lockOldBook) {
+    setBookLocked_(actor, true);
+  }
+
+  return {
+    ok: true,
+    fromYear: oldYear,
+    newYear: yr,
+    spreadsheetId: newId,
+    url: newSs.getUrl(),
+    years: Object.keys(yearMap).sort()
+  };
+}
+
+function getSettingValue_(ss, key) {
+  const sh = ss.getSheetByName(TABS.SETTINGS);
+  if (!sh || sh.getLastRow() < 2) return '';
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues();
+  for (let i = 0; i < rows.length; i++) {
+    if (String(rows[i][0] || '').trim() === key) return rows[i][1];
+  }
+  return '';
+}
+
+function listBookYears_(actor) {
+  if (!actor || actor.role !== 'admin') return { activeYear: '', years: [] };
+  const props = PropertiesService.getScriptProperties();
+  const activeId = props.getProperty(PROP_KEYS.SPREADSHEET_ID) || '';
+  let yearMap = {};
+  try {
+    yearMap = JSON.parse(props.getProperty('YEAR_BOOKS_JSON') || '{}');
+  } catch (e) { yearMap = {}; }
+
+  const ss = getBook_();
+  const activeYear = String(getSettingValue_(ss, 'book_year') || new Date().getFullYear());
+  if (!yearMap[activeYear] && activeId) {
+    yearMap[activeYear] = activeId;
+    props.setProperty('YEAR_BOOKS_JSON', JSON.stringify(yearMap));
+  }
+  const years = Object.keys(yearMap).sort();
+  return { activeYear, years };
+}
+
+function switchActiveBookYear_(actor, targetYear) {
+  if (!actor || actor.role !== 'admin') {
+    throw new Error('Hanya Super Admin yang dapat mengganti buku tahun aktif.');
+  }
+  const yr = String(targetYear || '').trim();
+  const props = PropertiesService.getScriptProperties();
+  let yearMap = {};
+  try {
+    yearMap = JSON.parse(props.getProperty('YEAR_BOOKS_JSON') || '{}');
+  } catch (e) { yearMap = {}; }
+
+  const targetId = yearMap[yr];
+  if (!targetId) throw new Error('Buku untuk tahun ' + yr + ' belum ditemukan.');
+
+  props.setProperty(PROP_KEYS.SPREADSHEET_ID, targetId);
+  return { ok: true, activeYear: yr, spreadsheetId: targetId };
+}

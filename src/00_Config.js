@@ -6,7 +6,7 @@
 
 const APP_META = Object.freeze({
   name: 'Jurnal Keuangan',
-  version: 'v1.0.0.0.003',
+  version: 'v1.0.0.0.015',
   schemaVersion: '1.0.0',
   locale: 'en_US',
   timeZone: 'Asia/Jakarta',
@@ -32,7 +32,8 @@ const TABS = Object.freeze({
   AUDIT_LOG: 'Audit_Log',
   SUMMARY_MONTHLY: 'Summary_Monthly',
   SUMMARY_ANNUAL: 'Summary_Annual',
-  DEBT_LEDGER: 'Debt_Ledger'
+  DEBT_LEDGER: 'Debt_Ledger',
+  DEBT_OPENING: 'Debt_Opening',
 });
 
 const HEADERS = Object.freeze({
@@ -69,7 +70,8 @@ const HEADERS = Object.freeze({
   [TABS.AUDIT_LOG]: [
     'op_id', 'timestamp', 'actor_email', 'action',
     'entity_type', 'entity_id', 'before_json', 'after_json'
-  ]
+  ],
+  [TABS.DEBT_OPENING]: ['party_name', 'kind', 'opening_balance', 'note', 'updated_at']
 });
 
 /**

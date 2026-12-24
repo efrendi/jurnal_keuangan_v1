@@ -44,10 +44,18 @@ const JK_I18N = {
     save: 'Simpan',
     cancel: 'Batal',
     tx_list_title: 'Riwayat Transaksi Bulan Ini',
+    filter_all_types: 'Semua Jenis',
+    filter_all_accounts: 'Semua Dompet',
+    debt_ledger_title: 'Ringkasan Hutang & Piutang (Per Pihak)',
+    receivables_title: 'Piutang (Receivables)',
+    debts_title: 'Hutang (Debts)',
+    party_col: 'Pihak',
+    balance_col: 'Sisa',
     account: 'Dompet',
     actions: 'Aksi',
     annual_report_title: 'Rekap Arus Kas Tahunan',
     export_csv: 'Unduh CSV',
+    export_pdf: 'Cetak / PDF',
     month: 'Bulan',
     book_lock_title: 'Kunci Tahun Buku (Admin)',
     book_lock_desc: 'Saat terkunci, semua perubahan transaksi dan master diblokir oleh server.',
@@ -56,6 +64,8 @@ const JK_I18N = {
     add: 'Tambah',
     invite_user_title: 'Tambah User Baru (Konfirmasi Email OTP)',
     permissions_label: 'Hak Akses (Checkbox)',
+    allowed_accounts_label: 'Batas Dompet (kosongkan = semua dompet)',
+    review_note_placeholder: 'Catatan admin (opsional)',
     send_invite: 'Kirim Undangan & OTP',
     users_list_title: 'Daftar User & Edit Izin',
     request_access_title: 'Minta Akses Tambahan',
@@ -72,7 +82,31 @@ const JK_I18N = {
     perm_budget_manage: 'Atur budget',
     perm_master_manage: 'Kelola dompet & kategori',
     perm_balance_adjust: 'Penyesuaian saldo',
-    perm_backup_manage: 'Kelola backup'
+    perm_backup_manage: 'Kelola backup',
+    annual_income: 'Pemasukan',
+    annual_expense: 'Pengeluaran',
+    annual_income: 'Pemasukan',
+    annual_expense: 'Pengeluaran',
+    set_profile_title: 'Profil',
+    set_appearance_title: 'Bahasa & Tampilan',
+    set_appearance_meta: 'ID / EN · Tema · Gaya',
+    set_master_title: 'Dompet & Kategori',
+    set_master_meta: 'Master akun & warna',
+    set_budget_meta: 'Target per kategori',
+    set_access_title: 'Akses & User',
+    set_access_meta: 'OTP · Izin · Permintaan',
+    set_rollover_title: 'Tutup Buku & Tahun Baru',
+    set_rollover_meta: 'Kunci · Rollover · 2026 / 2027',
+    btn_switch_lang: 'Ganti Bahasa (ID / EN)',
+    btn_switch_theme: 'Ganti Tema (Light / Dark)',
+    btn_switch_tone: 'Ganti Warna Aksen',
+    btn_switch_style: 'Ganti Gaya (Classic / Glass)',
+    btn_create_year: 'Buat Buku Tahun Baru',
+    btn_switch_year: 'Pindah Tahun',
+    label_new_year: 'Tahun baru:',
+    label_lock_after: 'Kunci buku tahun ini setelah selesai',
+    label_active_year: 'Buku tahun aktif:',
+    loading_text: 'Memuat...'
   },
   en: {
     auth_subtitle: 'Sign in with a registered email to access the ledger.',
@@ -112,10 +146,18 @@ const JK_I18N = {
     save: 'Save',
     cancel: 'Cancel',
     tx_list_title: 'Transactions This Month',
+    filter_all_types: 'All Types',
+    filter_all_accounts: 'All Accounts',
+    debt_ledger_title: 'Debt & Receivable Summary (By Party)',
+    receivables_title: 'Receivables',
+    debts_title: 'Debts',
+    party_col: 'Party',
+    balance_col: 'Balance',
     account: 'Account',
     actions: 'Actions',
     annual_report_title: 'Annual Cashflow Summary',
     export_csv: 'Export CSV',
+    export_pdf: 'Print / PDF',
     month: 'Month',
     book_lock_title: 'Lock Accounting Year (Admin)',
     book_lock_desc: 'When locked, all transaction and master changes are blocked server-side.',
@@ -124,6 +166,8 @@ const JK_I18N = {
     add: 'Add',
     invite_user_title: 'Invite User (Email OTP Verification)',
     permissions_label: 'Permissions (Checkboxes)',
+    allowed_accounts_label: 'Allowed Accounts (leave empty = all accounts)',
+    review_note_placeholder: 'Admin note (optional)',
     send_invite: 'Send Invite & OTP',
     users_list_title: 'Users & Edit Permissions',
     request_access_title: 'Request Additional Access',
@@ -140,7 +184,31 @@ const JK_I18N = {
     perm_budget_manage: 'Manage budgets',
     perm_master_manage: 'Manage accounts & categories',
     perm_balance_adjust: 'Adjust balances',
-    perm_backup_manage: 'Manage backups'
+    perm_backup_manage: 'Manage backups',
+    annual_income: 'Income',
+    annual_expense: 'Expense',
+    annual_income: 'Income',
+    annual_expense: 'Expense',
+    set_profile_title: 'Profile',
+    set_appearance_title: 'Language & Display',
+    set_appearance_meta: 'ID / EN · Theme · Style',
+    set_master_title: 'Accounts & Categories',
+    set_master_meta: 'Master items & colors',
+    set_budget_meta: 'Monthly targets',
+    set_access_title: 'Access & Users',
+    set_access_meta: 'OTP · Permissions · Requests',
+    set_rollover_title: 'Year-End Close & New Year',
+    set_rollover_meta: 'Lock · Rollover · 2026 / 2027',
+    btn_switch_lang: 'Switch Language (ID / EN)',
+    btn_switch_theme: 'Switch Theme (Light / Dark)',
+    btn_switch_tone: 'Switch Accent Color',
+    btn_switch_style: 'Switch Style (Classic / Glass)',
+    btn_create_year: 'Create New Year Book',
+    btn_switch_year: 'Switch Year',
+    label_new_year: 'New year:',
+    label_lock_after: 'Lock current year after creating',
+    label_active_year: 'Active book year:',
+    loading_text: 'Loading...'
   }
 };
 
@@ -192,6 +260,19 @@ function cycleTone_() {
   const cur = document.documentElement.getAttribute('data-tone') || 'emerald';
   const next = TONE_LIST[(TONE_LIST.indexOf(cur) + 1) % TONE_LIST.length];
   applyTone_(next);
+}
+
+function applyStyle_(mode) {
+  const valid = mode === 'glass' ? 'glass' : 'classic';
+  document.documentElement.setAttribute('data-style', valid);
+  localStorage.setItem('jk_v1_style', valid);
+  const el = document.getElementById('btnStyle');
+  if (el) el.textContent = valid === 'glass' ? 'Glass' : 'Classic';
+}
+
+function toggleStyle_() {
+  const cur = document.documentElement.getAttribute('data-style') === 'glass' ? 'glass' : 'classic';
+  applyStyle_(cur === 'glass' ? 'classic' : 'glass');
 }
 
 (function initPrefs() {

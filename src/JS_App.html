@@ -29,6 +29,10 @@ function toast_(msg) {
   window.__jkToastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
 }
 
+function loadingMsg_() {
+  return (typeof t_ === 'function') ? t_('loading_text') : 'Memuat...';
+}
+
 function hasPerm_(perm) {
   const u = APP_STATE.data && APP_STATE.data.user;
   if (!u) return false;
@@ -72,7 +76,7 @@ function switchView_(view) {
   document.getElementById('pageTitle').textContent = t_('nav_' + view);
 
   if (view === 'reports') loadAnnualReport_();
-  if (view === 'users') loadUsersView_();
+  if (view === 'settings') loadUsersView_();
 }
 
 function renderDashboard_() {
@@ -182,20 +186,48 @@ function renderTransactions_() {
   const accOpts = d.accounts.filter(a => a.isActive).map(a => `<option value="${esc_(a.accountId)}">${esc_(a.name)}</option>`).join('');
   document.getElementById('txFromAccount').innerHTML = accOpts;
   document.getElementById('txToAccount').innerHTML = accOpts;
-  syncTxTypeFields_();
 
+  const filterAccSel = document.getElementById('txFilterAccount');
+  if (filterAccSel) {
+    const prev = filterAccSel.value || 'all';
+    filterAccSel.innerHTML = `<option value="all">${esc_(t_('filter_all_accounts'))}</option>` + accOpts;
+    filterAccSel.value = prev;
+  }
+  syncTxTypeFields_();
+  renderFilteredTxRows_();
+}
+
+function renderFilteredTxRows_() {
+  const d = APP_STATE.data;
   const tb = document.getElementById('txTableBody');
+  if (!d || !tb) return;
+
   if (!hasPerm_('tx_view')) {
     tb.innerHTML = `<tr><td colspan="7" class="muted">${currentLang === 'en' ? 'You do not have permission to view transactions.' : 'Anda belum memiliki izin melihat transaksi.'}</td></tr>`;
     return;
   }
-  if (!d.transactions.length) {
-    tb.innerHTML = `<tr><td colspan="7" class="muted">${currentLang === 'en' ? 'No transactions this month.' : 'Belum ada transaksi di bulan ini.'}</td></tr>`;
+
+  const q = (document.getElementById('txSearch')?.value || '').trim().toLowerCase();
+  const fType = document.getElementById('txFilterType')?.value || 'all';
+  const fAcc = document.getElementById('txFilterAccount')?.value || 'all';
+
+  const list = (d.transactions || []).filter(tx => {
+    if (fType !== 'all' && tx.type !== fType) return false;
+    if (fAcc !== 'all' && tx.fromAccountId !== fAcc && tx.toAccountId !== fAcc) return false;
+    if (q) {
+      const hay = [tx.note, tx.partyName, categoryName_(tx.categoryId), accountName_(tx.fromAccountId), accountName_(tx.toAccountId)].join(' ').toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!list.length) {
+    tb.innerHTML = `<tr><td colspan="7" class="muted">${currentLang === 'en' ? 'No matching transactions.' : 'Tidak ada transaksi yang cocok.'}</td></tr>`;
     return;
   }
   const canEdit = hasPerm_('tx_edit');
   const canDel = hasPerm_('tx_delete');
-  tb.innerHTML = d.transactions.map(tx => {
+  tb.innerHTML = list.map(tx => {
     const accLabel = tx.type === 'expense'
       ? accountName_(tx.fromAccountId)
       : tx.type === 'income'
@@ -260,11 +292,15 @@ async function loadAnnualReport_() {
   const tb = document.getElementById('annualTableBody');
   const exportBtn = document.getElementById('btnExportCsv');
   exportBtn.classList.toggle('hidden', !hasPerm_('report_export'));
+  const pdfBtn = document.getElementById('btnExportPdf');
+  if (pdfBtn) pdfBtn.classList.toggle('hidden', !hasPerm_('report_export'));
   if (!hasPerm_('report_view')) {
     tb.innerHTML = `<tr><td colspan="4" class="muted">${currentLang === 'en' ? 'Missing permission: report_view' : 'Izin lihat laporan belum aktif.'}</td></tr>`;
     return;
   }
   try {
+    const atb = document.getElementById('annualTableBody');
+    if (atb) atb.innerHTML = `<tr><td colspan="4" class="muted small">${esc_(loadingMsg_())}</td></tr>`;
     const res = await apiCall_('getAnnualSummary', [Number(APP_STATE.data.settings.book_year) || new Date().getFullYear()]);
     APP_STATE.annual = res;
     renderAnnualChart_(res.months);
@@ -277,7 +313,50 @@ async function loadAnnualReport_() {
         <td class="right ${m.net >= 0 ? 'text-ok' : 'text-bad'}">${fmtRp_(m.net)}</td>
       </tr>
     `).join('');
+    loadDebtLedger_();
   } catch (e) { toast_(e.message); }
+}
+
+async function loadDebtLedger_() {
+  const recTb = document.getElementById('receivableTableBody');
+  const debtTb = document.getElementById('debtTableBody');
+  const recTotEl = document.getElementById('receivableTotal');
+  const debtTotEl = document.getElementById('debtTotal');
+  if (!recTb || !debtTb || !hasPerm_('report_view')) return;
+
+  const loadingTxt = (typeof loadingMsg_ === 'function') ? loadingMsg_() : 'Memuat...';
+  recTb.innerHTML = `<tr><td colspan="5" class="muted small">${esc_(loadingTxt)}</td></tr>`;
+  debtTb.innerHTML = `<tr><td colspan="5" class="muted small">${esc_(loadingTxt)}</td></tr>`;
+  if (recTotEl) recTotEl.textContent = '...';
+  if (debtTotEl) debtTotEl.textContent = '...';
+
+  try {
+    const res = await apiCall_('getDebtLedger', []);
+    const recs = res.receivables || [];
+    const debts = res.debts || [];
+    const renderRows = (list) => list.length
+      ? list.map(x => `<tr>
+          <td>${esc_(x.party)}</td>
+          <td class="right">${fmtRp_(x.opening)}</td>
+          <td class="right">${fmtRp_(x.added)}</td>
+          <td class="right">${fmtRp_(x.repaid)}</td>
+          <td class="right"><strong>${fmtRp_(x.balance)}</strong></td>
+        </tr>`).join('')
+      : `<tr><td colspan="5" class="muted small">-</td></tr>`;
+    recTb.innerHTML = renderRows(recs);
+    debtTb.innerHTML = renderRows(debts);
+
+    const sumRec = recs.reduce((acc, x) => acc + Number(x.balance || 0), 0);
+    const sumDebt = debts.reduce((acc, x) => acc + Number(x.balance || 0), 0);
+    if (recTotEl) recTotEl.textContent = fmtRp_(sumRec);
+    if (debtTotEl) debtTotEl.textContent = fmtRp_(sumDebt);
+  } catch (e) {
+    recTb.innerHTML = `<tr><td colspan="5" class="muted small">-</td></tr>`;
+    debtTb.innerHTML = `<tr><td colspan="5" class="muted small">-</td></tr>`;
+    if (recTotEl) recTotEl.textContent = '-';
+    if (debtTotEl) debtTotEl.textContent = '-';
+    toast_(e.message);
+  }
 }
 
 function renderSettings_() {
@@ -390,22 +469,52 @@ function readPermCheckboxes_(containerEl) {
   return out;
 }
 
+function renderAccountCheckboxes_(containerId, prefix, selectedIds) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  const accounts = (APP_STATE.data && APP_STATE.data.accounts) || [];
+  const picked = new Set(Array.isArray(selectedIds) ? selectedIds : []);
+  el.innerHTML = accounts.map(a =>
+    `<label class="check-item"><input type="checkbox" data-acc="${esc_(a.accountId)}" id="${prefix}_${esc_(a.accountId)}" ${picked.has(a.accountId) ? 'checked' : ''} /><span>${esc_(a.name)}</span></label>`
+  ).join('');
+}
+
+function readAccountCheckboxes_(containerEl) {
+  if (!containerEl) return [];
+  return Array.from(containerEl.querySelectorAll('input[data-acc]:checked')).map(b => b.getAttribute('data-acc'));
+}
+
 async function loadUsersView_() {
   const admin = isAdmin_();
   document.getElementById('adminUsersPanel').classList.toggle('hidden', !admin);
   document.getElementById('memberRequestPanel').classList.toggle('hidden', admin);
+  const rCard = document.getElementById('rolloverCard');
+  if (rCard) rCard.classList.toggle('hidden', !admin);
+  if (admin) loadBookYears_();
 
   if (admin) {
     renderPermCheckboxes_('invitePermChecks', 'inv', { tx_view: true, tx_create: true });
+    renderAccountCheckboxes_('inviteAccChecks', 'invAcc', []);
     try {
+    const ulc = document.getElementById('usersListContainer');
+    const arc = document.getElementById('accessRequestsContainer');
+    if (ulc) ulc.innerHTML = `<div class="muted small">${esc_(loadingMsg_())}</div>`;
+    if (arc) arc.innerHTML = `<div class="muted small">${esc_(loadingMsg_())}</div>`;
       const users = await apiCall_('listUsers', []);
+      const allAccounts = (APP_STATE.data && APP_STATE.data.accounts) || [];
       document.getElementById('usersListContainer').innerHTML = users.map(u => {
+        const pickedAcc = new Set(u.allowedAccounts || []);
         const checks = u.role === 'admin'
           ? `<span class="badge badge-ok">Super Admin (Full Access)</span>`
-          : `<div class="check-grid" id="uPerms_${esc_(u.userId)}">` +
+          : `<div class="field-label" style="margin-top:6px;">${esc_(t_('permissions_label'))}</div>
+            <div class="check-grid" id="uPerms_${esc_(u.userId)}">` +
               JK_PERM_KEYS.map(k => `<label class="check-item"><input type="checkbox" data-perm="${k}" ${u.permissions[k] ? 'checked' : ''} /><span>${esc_(t_('perm_' + k))}</span></label>`).join('') +
             `</div>
-            <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">
+            <div class="field-label" style="margin-top:10px;">${esc_(t_('allowed_accounts_label'))}</div>
+            <div class="check-grid" id="uAccs_${esc_(u.userId)}">` +
+              allAccounts.map(a => `<label class="check-item"><input type="checkbox" data-acc="${esc_(a.accountId)}" ${pickedAcc.has(a.accountId) ? 'checked' : ''} /><span>${esc_(a.name)}</span></label>`).join('') +
+            `</div>
+            <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
               <button type="button" class="btn btn-primary small" onclick="saveUserPerms_('${esc_(u.userId)}')">${esc_(t_('save'))}</button>
               <button type="button" class="btn btn-ghost small" onclick="toggleUserStatus_('${esc_(u.userId)}','${u.status === 'disabled' ? 'active' : 'disabled'}')">${u.status === 'disabled' ? 'Enable' : 'Disable'}</button>
             </div>`;
@@ -438,8 +547,10 @@ async function loadUsersView_() {
           <span class="badge ${r.status === 'approved' ? 'badge-ok' : 'badge-warn'}">${esc_(r.status)}</span>
         </div>
         <div class="muted small">${esc_(r.reason || '-')}</div>
+        ${r.reviewNote ? `<div class="small" style="margin-top:4px;"><strong>Admin:</strong> ${esc_(r.reviewNote)}</div>` : ''}
         ${admin && r.status === 'pending' ? `
-          <div style="margin-top:8px;display:flex;gap:8px;">
+          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <input id="reqNote_${esc_(r.requestId)}" class="input compact" style="flex:1 1 180px;background:var(--input-bg);color:var(--text);border-color:var(--input-border);" placeholder="${esc_(t_('review_note_placeholder'))}" />
             <button type="button" class="btn btn-primary small" onclick="reviewReq_('${esc_(r.requestId)}','approved')">Approve</button>
             <button type="button" class="btn btn-danger small" onclick="reviewReq_('${esc_(r.requestId)}','rejected')">Reject</button>
           </div>
@@ -450,26 +561,20 @@ async function loadUsersView_() {
 }
 
 window.saveUserPerms_ = async function (userId) {
-  const container = document.getElementById('uPerms_' + userId);
-  if (!container) return;
+  const permEl = document.getElementById('uPerms_' + userId);
+  const accEl = document.getElementById('uAccs_' + userId);
+  if (!permEl) return;
   try {
-    await apiCall_('updateUserPermissions', [userId, readPermCheckboxes_(container)]);
-    toast_(currentLang === 'en' ? 'Permissions updated.' : 'Hak akses diperbarui.');
-    loadUsersView_();
-  } catch (e) { toast_(e.message); }
-};
-
-window.toggleUserStatus_ = async function (userId, status) {
-  try {
-    await apiCall_('updateUserPermissions', [userId, null, undefined, status]);
-    toast_(currentLang === 'en' ? 'User status updated.' : 'Status user diperbarui.');
+    await apiCall_('updateUserPermissions', [userId, readPermCheckboxes_(permEl), readAccountCheckboxes_(accEl)]);
+    toast_(currentLang === 'en' ? 'Permissions & accounts updated.' : 'Hak akses & dompet diperbarui.');
     loadUsersView_();
   } catch (e) { toast_(e.message); }
 };
 
 window.reviewReq_ = async function (requestId, decision) {
+  const note = (document.getElementById('reqNote_' + requestId)?.value || '').trim();
   try {
-    await apiCall_('reviewAccessRequest', [requestId, decision, '']);
+    await apiCall_('reviewAccessRequest', [requestId, decision, note]);
     toast_(decision === 'approved' ? 'Approved!' : 'Rejected.');
     loadUsersView_();
   } catch (e) { toast_(e.message); }
@@ -480,6 +585,14 @@ function renderAll_() {
   if (!d) return;
   document.getElementById('sidebarUserName').textContent = d.user.displayName || d.user.email;
   document.getElementById('sidebarUserRole').textContent = d.user.role === 'admin' ? 'Super Admin' : 'User';
+  const pName = document.getElementById('settingsProfileName');
+  const pEmail = document.getElementById('settingsProfileEmail');
+  const pRole = document.getElementById('settingsProfileRole');
+  const pMeta = document.getElementById('settingsProfileMeta');
+  if (pName) pName.textContent = d.user.displayName || d.user.email;
+  if (pEmail) pEmail.textContent = d.user.email || '-';
+  if (pRole) pRole.textContent = d.user.role === 'admin' ? 'Super Admin' : 'Member';
+  if (pMeta) pMeta.textContent = d.user.displayName || d.user.email || 'Akun aktif';
   document.getElementById('appVersionBadge').textContent = d.meta.version;
   document.getElementById('authVersionBadge').textContent = d.meta.version;
   renderMonthSelect_();
@@ -487,13 +600,14 @@ function renderAll_() {
   renderBudgetGauges_();
   renderTransactions_();
   renderSettings_();
+  renderCategoryBreakdown_();
 }
 
 window.onLangChanged = function () {
   if (!APP_STATE.data) return;
   renderAll_();
   if (APP_STATE.currentView === 'reports') loadAnnualReport_();
-  if (APP_STATE.currentView === 'users') loadUsersView_();
+  if (APP_STATE.currentView === 'settings') loadUsersView_();
   document.getElementById('pageTitle').textContent = t_('nav_' + APP_STATE.currentView);
 };
 
@@ -624,7 +738,7 @@ function initAppEvents_() {
         document.getElementById('invEmail').value.trim(),
         document.getElementById('invName').value.trim(),
         perms,
-        []
+        readAccountCheckboxes_(document.getElementById('inviteAccChecks'))
       ]);
       document.getElementById('inviteForm').reset();
       toast_(currentLang === 'en' ? 'Invite & OTP sent!' : 'Undangan & OTP terkirim!');
@@ -646,6 +760,38 @@ function initAppEvents_() {
       loadUsersView_();
     } catch (err) { toast_(err.message); }
   });
+ 
+  ['txSearch', 'txFilterType', 'txFilterAccount'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener(id === 'txSearch' ? 'input' : 'change', renderFilteredTxRows_);
+  });
+  const btnStyle = document.getElementById('btnStyle');
+  if (btnStyle) btnStyle.addEventListener('click', toggleStyle_);
+
+  const btnPdf = document.getElementById('btnExportPdf');
+  if (btnPdf) btnPdf.addEventListener('click', () => {
+    if (!APP_STATE.annual) return;
+    const months = t_('months');
+    const year = APP_STATE.annual.year;
+    const totInc = APP_STATE.annual.months.reduce((a, m) => a + m.income, 0);
+    const totExp = APP_STATE.annual.months.reduce((a, m) => a + m.expense, 0);
+    const rowsHtml = APP_STATE.annual.months.map(m => `
+      <tr>
+        <td>${esc_(months[m.month - 1])}</td>
+        <td style="text-align:right">${fmtRp_(m.income)}</td>
+        <td style="text-align:right">${fmtRp_(m.expense)}</td>
+        <td style="text-align:right">${fmtRp_(m.net)}</td>
+      </tr>`).join('');
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Jurnal Keuangan ${year}</title>
+      <style>body{font-family:system-ui,sans-serif;padding:24px;color:#0f172a}h1{margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:16px}th,td{border-bottom:1px solid #cbd5e1;padding:8px;font-size:13px;text-align:left}tfoot td{font-weight:700;border-top:2px solid #0f172a}</style>
+      </head><body><h1>Jurnal Keuangan · ${year}</h1><p>${esc_(APP_STATE.data.meta.version)}</p>
+      <table><thead><tr><th>${esc_(t_('month'))}</th><th style="text-align:right">${esc_(t_('kpi_income'))}</th><th style="text-align:right">${esc_(t_('kpi_expense'))}</th><th style="text-align:right">${esc_(t_('kpi_net'))}</th></tr></thead>
+      <tbody>${rowsHtml}</tbody>
+      <tfoot><tr><td>TOTAL</td><td style="text-align:right">${fmtRp_(totInc)}</td><td style="text-align:right">${fmtRp_(totExp)}</td><td style="text-align:right">${fmtRp_(totInc - totExp)}</td></tr></tfoot>
+      </table></body></html>`;
+    const win = window.open('', '_blank');
+    if (win) { win.document.write(html); win.document.close(); win.focus(); win.print(); }
+  });
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -655,4 +801,130 @@ document.addEventListener('DOMContentLoaded', () => {
   if (getSessionToken_()) window.bootApp();
   else showAuthScreen_('');
 });
+
+async function runRolloverYear_() {
+  const yearEl = document.getElementById('rolloverNextYear');
+  const lockEl = document.getElementById('rolloverLockOld');
+  const btn = document.getElementById('btnRolloverYear');
+  const resEl = document.getElementById('rolloverResult');
+  const nextYear = Number(yearEl && yearEl.value);
+  const lockOld = !!(lockEl && lockEl.checked);
+
+  if (!Number.isInteger(nextYear) || nextYear < 2026 || nextYear > 2100) {
+    toast_('Tahun baru tidak valid.');
+    return;
+  }
+
+  const msg = 'Buat Spreadsheet baru untuk tahun ' + nextYear + '?' +
+    (lockOld ? '\n\nBuku tahun ini akan langsung DIKUNCI (read-only).' : '\n\nBuku tahun ini tetap terbuka & tidak dihapus.');
+  if (!confirm(msg)) return;
+
+  if (btn) btn.disabled = true;
+  if (resEl) resEl.textContent = 'Sedang membuat buku tahun ' + nextYear + '... mohon tunggu sebentar.';
+  try {
+    const res = await apiCall_('rolloverToNextYear', [nextYear, lockOld]);
+    if (resEl) {
+      resEl.innerHTML = 'Berhasil membuat buku <b>' + esc_(String(res.newYear)) + '</b>: ' +
+        '<a href="' + esc_(res.url) + '" target="_blank" rel="noopener">Buka Spreadsheet ' + esc_(String(res.newYear)) + '</a>';
+    }
+    toast_('Buku tahun ' + nextYear + ' berhasil dibuat.');
+  } catch (e) {
+    if (resEl) resEl.textContent = 'Gagal: ' + (e.message || e);
+    toast_(e.message || String(e));
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function loadBookYears_() {
+  const sel = document.getElementById('bookYearSelect');
+  if (!sel || !isAdmin_()) return;
+  try {
+    const res = await apiCall_('listBookYears', []);
+    const years = (res && res.years) || [];
+    sel.innerHTML = years.map(y =>
+      `<option value="${esc_(y)}"${y === String(res.activeYear) ? ' selected' : ''}>${esc_(y)}</option>`
+    ).join('');
+  } catch (e) { /* diamkan jika belum ada */ }
+}
+
+async function switchBookYear_() {
+  const sel = document.getElementById('bookYearSelect');
+  const yr = sel ? sel.value : '';
+  if (!yr) return;
+  if (!confirm('Pindahkan buku aktif aplikasi ke tahun ' + yr + '?')) return;
+  try {
+    await apiCall_('switchActiveBookYear', [yr]);
+    toast_('Berhasil pindah ke buku tahun ' + yr + '. Memuat ulang...');
+    if (window.bootApp) window.bootApp();
+    else location.reload();
+  } catch (e) {
+    toast_(e.message || String(e));
+  }
+}
+
+function renderCategoryBreakdown_() {
+  const donutEl = document.getElementById('catDonutChart');
+  const listEl = document.getElementById('catBreakdownList');
+  if (!donutEl || !listEl) return;
+
+  const d = APP_STATE.data;
+  if (!d) return;
+  const txs = (d.transactions || d.txs || []).filter(t => t.status === 'active' && t.type === 'expense');
+  const cats = d.categories || [];
+  const catMap = new Map();
+  cats.forEach(c => catMap.set(c.categoryId, c));
+
+  const totals = new Map();
+  let grandTotal = 0;
+  txs.forEach(t => {
+    const amt = Number(t.amount || 0);
+    if (amt <= 0) return;
+    const key = t.categoryId || 'other';
+    totals.set(key, (totals.get(key) || 0) + amt);
+    grandTotal += amt;
+  });
+
+  if (grandTotal <= 0) {
+    donutEl.innerHTML = `<div class="muted small" style="display:flex;align-items:center;justify-content:center;height:100%">-</div>`;
+    listEl.innerHTML = `<div class="muted small">Belum ada pengeluaran bulan ini.</div>`;
+    return;
+  }
+
+  const rows = Array.from(totals.entries())
+    .map(([id, amt]) => {
+      const c = catMap.get(id);
+      return {
+        name: c ? c.name : (id === 'other' ? 'Lainnya' : id),
+        color: (c && c.bgColor) ? c.bgColor : '#64748b',
+        amount: amt,
+        pct: (amt / grandTotal) * 100
+      };
+    })
+    .sort((a, b) => b.amount - a.amount);
+
+  const r = 64, circ = 2 * Math.PI * r;
+  let offset = 0;
+  const segs = rows.map(x => {
+    const len = (x.amount / grandTotal) * circ;
+    const svgSeg = `<circle cx="90" cy="90" r="${r}" fill="none" stroke="${esc_(x.color)}" stroke-width="26" stroke-dasharray="${len.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" />`;
+    offset += len;
+    return svgSeg;
+  }).join('');
+
+  donutEl.innerHTML = `
+    <svg viewBox="0 0 180 180" width="180" height="180" style="transform:rotate(-90deg)">
+      <circle cx="90" cy="90" r="${r}" fill="none" stroke="rgba(148,163,184,0.18)" stroke-width="26" />
+      ${segs}
+    </svg>`;
+
+  listEl.innerHTML = rows.map(x => `
+    <div style="display:flex;align-items:center;gap:8px;font-size:13px">
+      <span style="width:10px;height:10px;border-radius:50%;background:${esc_(x.color)};flex:0 0 auto"></span>
+      <span style="flex:1">${esc_(x.name)}</span>
+      <span class="muted small">${x.pct.toFixed(1)}%</span>
+      <strong style="white-space:nowrap">${fmtRp_(x.amount)}</strong>
+    </div>`).join('');
+}
+
 </script>
