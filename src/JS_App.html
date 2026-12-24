@@ -19,6 +19,8 @@
 
   const TONE_LABELS = { blue: 'Blue', emerald: 'Emerald', violet: 'Violet', amber: 'Amber' };
   const TONE_ORDER = ['blue', 'emerald', 'violet', 'amber'];
+  const ICON_EDIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+  const ICON_TRASH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>';
 
   /* Borderless SVG icons per tab (#13) */
   const PAGE_META = {
@@ -433,6 +435,7 @@
     renderSettings_();
     updateEyeIcon_();
     updateNavIndicator_();
+    if (typeof window.syncFullLanguage_ === 'function') window.syncFullLanguage_();
   }
 
   function renderYearLabels_() {
@@ -479,8 +482,8 @@
           <strong class="stmt-amt ${amtClass}">${sign}${fmtMask_(tx.amount, false)}</strong>
         </div>
         <div class="stmt-btns">
-          <button type="button" class="sq-btn" data-edit-tx="${esc_(id)}" title="Edit">✎</button>
-          <button type="button" class="sq-btn danger" data-del-tx="${esc_(id)}" title="Hapus">🗑</button>
+          <button type="button" class="sq-btn" data-edit-tx="${esc_(id)}" title="Edit">${ICON_EDIT}</button>
+          <button type="button" class="sq-btn danger" data-del-tx="${esc_(id)}" title="Hapus">${ICON_TRASH}</button>
         </div>
       </div>`;
   }
@@ -601,7 +604,7 @@
           <strong class="wallet-bal">${fmtMask_(a.balance, false)}</strong>
           <div class="wallet-foot">
             <div class="wallet-io"><span>Masuk ${fmtMask_(tin, true)}</span><span>Keluar ${fmtMask_(tout, true)}</span></div>
-            <button type="button" class="wallet-edit-btn" data-edit-wallet="${esc_(id)}" title="Edit dompet">✎</button>
+            <button type="button" class="wallet-edit-btn" data-edit-wallet="${esc_(id)}" title="Edit dompet">${ICON_EDIT}</button>
           </div>
         </div>`;
     }).join('');
@@ -804,7 +807,24 @@
     const dispName = state.profileName || u.name || u.email || '-';
     if ($('profileName')) $('profileName').textContent = dispName;
     if ($('profileEmail')) $('profileEmail').textContent = u.email || '-';
-    if ($('profileRoleBadge')) $('profileRoleBadge').textContent = isAdmin_() ? 'Super Admin' : (u.role || 'User');
+    if ($('profileRoleBadge')) {
+      const roleRaw = String(u.role || '').toLowerCase();
+      const permsObj = u.permissions || {};
+      const permCount = ALL_PERMS.filter(k => !!permsObj[k]).length;
+      let roleLabel = 'Basic', roleCls = 'role-pill role-basic';
+      if (roleRaw === 'super_admin' || String(u.email || '').toLowerCase() === 'efrendyjusuf@gmail.com' || isAdmin_()) {
+        roleLabel = 'Super Admin';
+        roleCls = 'role-pill role-super';   // Ruby
+      } else if (roleRaw === 'admin' || permCount >= 7) {
+        roleLabel = 'Admin';
+        roleCls = 'role-pill role-admin';   // Emerald
+      } else if (permCount >= 4) {
+        roleLabel = 'Editor';
+        roleCls = 'role-pill role-mid';     // Blue
+      }
+      $('profileRoleBadge').textContent = roleLabel;
+      $('profileRoleBadge').className = roleCls;
+    }
     renderAvatar_($('profileAvatar'));
 
     if ($('adminUsersWrap')) $('adminUsersWrap').classList.toggle('hidden', !isAdmin_());
@@ -820,14 +840,14 @@
       $('settingsCategoryList').innerHTML = getCategories_().map(c => `
         <div class="mini-row">
           <span>${pillHtml_(c.name, catBg_(c), catFg_(c))} <em class="muted small">(${esc_(c.type)})</em></span>
-          <button type="button" class="mini-btn" data-edit-cat="${esc_(catId_(c))}">✎</button>
+          <button type="button" class="mini-btn" data-edit-cat="${esc_(catId_(c))}">${ICON_EDIT}</button>
         </div>`).join('');
     }
     if ($('settingsWalletList')) {
       $('settingsWalletList').innerHTML = getAccounts_().map(a => `
         <div class="mini-row">
           <span>${pillHtml_(a.name, accBg_(a), accFg_(a))} <em class="muted small">(${esc_(a.group)})</em></span>
-          <button type="button" class="mini-btn" data-edit-wallet="${esc_(accId_(a))}">✎</button>
+          <button type="button" class="mini-btn" data-edit-wallet="${esc_(accId_(a))}">${ICON_EDIT}</button>
         </div>`).join('');
     }
     if ($('settingsBudgetList')) {
@@ -1244,6 +1264,8 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     applyVisualPrefs_();
+    window.currentLang = state.lang;
+    if (typeof window.applyI18n_ === 'function') window.applyI18n_(state.lang);
     bindEvents_();
     if (typeof window.initAuthUI_ === 'function') window.initAuthUI_();
     const token = typeof window.getSessionToken_ === 'function' ? window.getSessionToken_() : '';

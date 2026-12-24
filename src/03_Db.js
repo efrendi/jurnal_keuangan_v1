@@ -204,9 +204,11 @@ function getBootstrapData_(actor, month) {
     : Number(Utilities.formatDate(new Date(), APP_META.timeZone, 'M'));
 
   const accounts = readAccountsAll_(ss)
-    .filter(a => accountAllowedForUser_(actor, a.accountId))
+    .filter(a => a.isActive !== false && accountAllowedForUser_(actor, a.accountId))
     .map(({ rowNumber, ...rest }) => rest);
-  const categories = readCategoriesAll_(ss).map(({ rowNumber, ...rest }) => rest);
+  const categories = readCategoriesAll_(ss)
+    .filter(c => c.isActive !== false)
+    .map(({ rowNumber, ...rest }) => rest);
   const budgets = readBudgetsAll_(ss).filter(b => b.month === targetMonth);
 
   const txAll = readTransactionsAll_(ss).filter(t => t.status === 'active');
