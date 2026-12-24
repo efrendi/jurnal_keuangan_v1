@@ -591,9 +591,14 @@ function rolloverToNextYear_(actor, nextYear, lockOldBook) {
   const nowIso = new Date().toISOString();
 
   // 3. Gandakan spreadsheet lama agar semua rumus & tab tetap identik
-  const baseTitle = oldSs.getName().replace(/\s*\(\d{4}\)\s*$/, '').trim();
-  const newSs = oldSs.copy(baseTitle + ' (' + yr + ')');
+  const newSs = oldSs.copy('Jurnal Keuangan v1.0 (' + yr + ')');
   const newId = newSs.getId();
+  try {
+    const parents = DriveApp.getFileById(oldId).getParents();
+    if (parents.hasNext()) {
+      DriveApp.getFileById(newId).moveTo(parents.next());
+    }
+  } catch (e) { /* biarkan di lokasi default jika folder tidak terbaca */ }
 
   // 4. Update Accounts opening_balance di buku baru
   const accSh = newSs.getSheetByName(TABS.ACCOUNTS);

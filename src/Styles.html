@@ -385,4 +385,37 @@ details.acc-card > .acc-body > :first-child {
   margin-top: 14px;
 }
 
+/* Hero full-width on row 1, clean topbar, colored wallet cards */
+.kpi-grid .kpi-card.hero,
+.kpi-grid .hero {
+  grid-column: 1 / -1;
+  order: -1;
+}
+#btnTone,
+#btnStyle,
+#btnLang,
+#btnTheme {
+  display: none !important;
+}
+.wallet-card.has-color {
+  border: none !important;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+}
+.wallet-card.has-color .muted,
+.wallet-card.has-color .wallet-meta {
+  color: inherit !important;
+  opacity: 0.85;
+}
+#topbarYearSelect {
+  appearance: auto;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-weight: 700;
+  font-size: 13px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: var(--card, #fff);
+  color: inherit;
+  cursor: pointer;
+}
+
 </style>

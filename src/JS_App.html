@@ -93,12 +93,19 @@ function renderDashboard_() {
     wrap.innerHTML = `<p class="muted small">${currentLang === 'en' ? 'No accounts yet. Add them in Settings.' : 'Belum ada dompet. Tambahkan di menu Pengaturan.'}</p>`;
     return;
   }
-  wrap.innerHTML = d.accounts.map(a => `
-    <div class="acc-card">
-      <div class="muted small">${esc_(a.name)} · ${esc_(a.group)}</div>
-      <strong>${fmtRp_(a.balance)}</strong>
-    </div>
-  `).join('');
+  wrap.innerHTML = d.accounts.map(a => {
+    const hasColor = Boolean(a.bgColor);
+    const style = hasColor
+      ? `background:${esc_(a.bgColor)};color:${esc_(a.fgColor || '#ffffff')};border:none;box-shadow:0 4px 14px rgba(15,23,42,0.14);`
+      : '';
+    const subStyle = hasColor ? `color:inherit;opacity:0.88;` : '';
+    return `
+      <div class="acc-card${hasColor ? ' has-color' : ''}" style="${style}">
+        <div class="muted small" style="${subStyle}">${esc_(a.name)} · ${esc_(a.group)}</div>
+        <strong>${fmtRp_(a.balance)}</strong>
+      </div>
+    `;
+  }).join('');
 }
 
 function renderBudgetGauges_() {
@@ -601,6 +608,7 @@ function renderAll_() {
   renderTransactions_();
   renderSettings_();
   renderCategoryBreakdown_();
+  if (isAdmin_()) loadBookYears_();
 }
 
 window.onLangChanged = function () {
@@ -837,15 +845,36 @@ async function runRolloverYear_() {
 }
 
 async function loadBookYears_() {
-  const sel = document.getElementById('bookYearSelect');
-  if (!sel || !isAdmin_()) return;
+  const sels = [
+    document.getElementById('bookYearSelect'),
+    document.getElementById('topbarYearSelect')
+  ].filter(Boolean);
+  if (!sels.length || !isAdmin_()) return;
   try {
     const res = await apiCall_('listBookYears', []);
     const years = (res && res.years) || [];
-    sel.innerHTML = years.map(y =>
+    const html = years.map(y =>
       `<option value="${esc_(y)}"${y === String(res.activeYear) ? ' selected' : ''}>${esc_(y)}</option>`
     ).join('');
+    sels.forEach(s => { s.innerHTML = html; });
   } catch (e) { /* diamkan jika belum ada */ }
+}
+
+async function switchBookYearFrom_(yr) {
+  if (!yr) return;
+  if (!confirm('Pindahkan buku aktif aplikasi ke tahun ' + yr + '?')) {
+    loadBookYears_();
+    return;
+  }
+  try {
+    await apiCall_('switchActiveBookYear', [yr]);
+    toast_('Berhasil pindah ke buku tahun ' + yr + '. Memuat ulang...');
+    if (window.bootApp) window.bootApp();
+    else location.reload();
+  } catch (e) {
+    toast_(e.message || String(e));
+    loadBookYears_();
+  }
 }
 
 async function switchBookYear_() {
