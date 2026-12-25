@@ -90,14 +90,14 @@
     const arr = short ? (en ? MONTHS_SHORT_EN : MONTHS_SHORT_ID) : (en ? MONTHS_EN : MONTHS_ID);
     return arr[Math.max(0, Math.min(11, m - 1))];
   }
-  function fmtRp_(val, hideDec) {
+  function fmtRp_(val) {
     const n = num_(val);
-    const s = Math.abs(n).toLocaleString('id-ID', { minimumFractionDigits: hideDec ? 0 : 2, maximumFractionDigits: hideDec ? 0 : 2 });
+    const s = Math.abs(n).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     return (n < 0 ? '-Rp ' : 'Rp ') + s;
   }
   function fmtNum_(val) {
     const n = num_(val);
-    return (n < 0 ? '-' : '') + Math.abs(n).toLocaleString('id-ID', { maximumFractionDigits: 0 });
+    return (n < 0 ? '-' : '') + Math.abs(n).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
   function fmtMask_(val, hideDec) { return state.masked ? 'Rp ••••••' : fmtRp_(val, hideDec); }
   function fmtNumMask_(val) { return state.masked ? '•••' : fmtNum_(val); }
@@ -205,6 +205,9 @@
     }
     if ($('currentLangSummary')) $('currentLangSummary').textContent = getLang_() === 'en' ? 'English' : 'Bahasa Indonesia';
     if ($('authToneLabel')) $('authToneLabel').textContent = TONE_LABELS[state.tone] || 'Blue';
+    if ($('authAppTitle')) $('authAppTitle').textContent = getLang_() === 'en' ? 'Finance Journal' : 'Jurnal Keuangan';
+    if ($('btnAuthLang')) $('btnAuthLang').classList.toggle('is-right', getLang_() === 'en');
+    if ($('btnAuthTheme')) $('btnAuthTheme').classList.toggle('is-right', resolved === 'dark');
 
     document.querySelectorAll('#styleChoiceGroup [data-set-style]').forEach(b => b.classList.toggle('active', b.dataset.setStyle === state.style));
     document.querySelectorAll('#themeChoiceGroup [data-set-theme]').forEach(b => b.classList.toggle('active', b.dataset.setTheme === state.theme));
@@ -318,7 +321,7 @@
   async function loadBootstrap_(silent) {
     if (!silent) showLoading_(getLang_() === 'en' ? 'Loading ledger...' : 'Memuat data...');
     try {
-      const data = await callApi_('getBootstrapData', [state.year, state.month]);
+      const data = await callApi_('getBootstrapData', [state.month]);
       state.data = data || {};
       if (data && data.user) state.user = data.user;
       if (data && data.activeYear) state.year = Number(data.activeYear) || state.year;
@@ -433,6 +436,11 @@
     renderDebtLedger_();
     renderRiwayat_();
     renderSettings_();
+    const pList = $('partySuggestions');
+    if (pList) {
+      const parties = (state.data && Array.isArray(state.data.knownParties)) ? state.data.knownParties : [];
+      pList.innerHTML = parties.map(p => `<option value="${esc_(p)}"></option>`).join('');
+    }
     updateEyeIcon_();
     updateNavIndicator_();
     if (typeof window.syncFullLanguage_ === 'function') window.syncFullLanguage_();
@@ -522,7 +530,9 @@
 
   function renderBeranda_() {
     const liquid = getAccounts_().filter(a => a.group !== 'debt' && a.group !== 'receivable');
-    const totalAvail = liquid.reduce((s, a) => s + num_(a.balance), 0);
+    const totalAvail = (state.data && state.data.summary && state.data.summary.currentAvailableBalance != null)
+      ? num_(state.data.summary.currentAvailableBalance)
+      : liquid.reduce((s, a) => s + num_(a.balance), 0);
     const sum = getMonthSummary_();
     const bStats = getBudgetStats_();
     const left = bStats.totalBudget - bStats.totalSpent;
@@ -650,20 +660,37 @@
         return `<div class="hbar-item"><div class="hbar-meta"><span>${pillHtml_(it.name, it.bg, it.fg)}</span><span>${pct}%</span></div><div class="progress-track light"><div class="progress-fill" style="width:${pct}%;background:${esc_(it.bg)}"></div></div></div>`;
       }).join('')}</div>`;
     } else {
-      const r = 62, cx = 84, cy = 84, circ = 2 * Math.PI * r;
-      let offset = 0;
+      const en = getLang_() === 'en';
+      const r = 74, cx = 112, cy = 112, circ = 2 * Math.PI * r;
+      let offset = 0, accAngle = -Math.PI / 2;
+      const bubbles = [];
       const segs = items.map(it => {
-        const len = Math.max(0, (it.amount / total) * circ - 2);
-        const seg = `<circle r="${r}" cx="${cx}" cy="${cy}" fill="transparent" stroke="${esc_(it.bg)}" stroke-width="20" stroke-linecap="butt" stroke-dasharray="${len} ${circ - len}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})" />`;
-        offset += (it.amount / total) * circ;
+        const frac = it.amount / total;
+        const pct = Math.round(frac * 100);
+        const len = Math.max(0, frac * circ - 4);
+        const midAngle = accAngle + frac * Math.PI;
+        if (pct >= 6) {
+          const bx = cx + Math.cos(midAngle) * (r + 12);
+          const by = cy + Math.sin(midAngle) * (r + 12);
+          bubbles.push(`<span class="donut-pct-bubble" style="left:${(bx / 224 * 100).toFixed(1)}%;top:${(by / 224 * 100).toFixed(1)}%;">${pct}%</span>`);
+        }
+        const seg = `<circle r="${r}" cx="${cx}" cy="${cy}" fill="transparent" stroke="${esc_(it.bg)}" stroke-width="26" stroke-linecap="butt" stroke-dasharray="${len} ${circ - len}" stroke-dashoffset="${-offset}" transform="rotate(-90 ${cx} ${cy})" />`;
+        offset += frac * circ;
+        accAngle += frac * Math.PI * 2;
         return seg;
       }).join('');
+      const totLabel = en ? 'Total Expense' : 'Total Keluar';
+      const totShort = state.masked ? '•••' : Math.round(total / 1000).toLocaleString('id-ID') + (en ? 'k' : 'rb');
       chartWrap.innerHTML = `
-        <svg viewBox="0 0 168 168" class="donut-svg">
-          ${segs}
-          <text x="${cx}" y="${cy - 5}" text-anchor="middle" class="donut-label">Total Keluar</text>
-          <text x="${cx}" y="${cy + 14}" text-anchor="middle" class="donut-val">${state.masked ? '•••' : Math.round(total / 1000).toLocaleString('id-ID') + 'rb'}</text>
-        </svg>`;
+        <div class="donut-modern-box">
+          <svg viewBox="0 0 224 224">
+            <circle r="${r}" cx="${cx}" cy="${cy}" fill="transparent" stroke="var(--surface-2)" stroke-width="26" />
+            ${segs}
+            <text x="${cx}" y="${cy - 6}" text-anchor="middle" class="donut-label">${totLabel}</text>
+            <text x="${cx}" y="${cy + 15}" text-anchor="middle" class="donut-val" style="font-size:16px;">${totShort}</text>
+          </svg>
+          ${bubbles.join('')}
+        </div>`;
     }
 
     legendWrap.innerHTML = items.map(it => `
@@ -951,21 +978,41 @@
   }
 
   function openWalletModal_(w) {
-    if (!guardUnlocked_('Edit dompet')) return;
-    if ($('walletModalTitle')) $('walletModalTitle').textContent = w ? 'Edit Dompet' : 'Tambah Dompet';
+    if (!guardUnlocked_(getLang_() === 'en' ? 'Edit wallet' : 'Edit dompet')) return;
+    const en = getLang_() === 'en';
+    const isDebtOrRec = !!(w && (w.group === 'debt' || w.group === 'receivable'));
+    const curBal = w ? num_(w.balance) : 0;
+    const curOpen = w ? num_(w.openingBalance || w.opening_balance || 0) : 0;
+
+    if ($('walletModalTitle')) $('walletModalTitle').textContent = w ? (en ? 'Edit Wallet' : 'Edit Dompet') : (en ? 'Add Wallet' : 'Tambah Dompet');
     if ($('wId')) $('wId').value = w ? accId_(w) : '';
     if ($('wName')) $('wName').value = w ? w.name : '';
     if ($('wGroup')) $('wGroup').value = w ? w.group : 'bank';
     if ($('wBgColor')) $('wBgColor').value = w ? accBg_(w) : '#2563eb';
     if ($('wFgColor')) $('wFgColor').value = w ? accFg_(w) : '#ffffff';
-    if ($('wOpening')) $('wOpening').value = w ? num_(w.openingBalance || w.opening_balance || 0) : 0;
+
+    const openEl = $('wOpening');
+    if (openEl) {
+      openEl.value = w ? curBal : 0;
+      openEl.disabled = isDebtOrRec;
+      openEl.dataset.origBalance = String(curBal);
+      openEl.dataset.origOpening = String(curOpen);
+      openEl.dataset.lockedDebt = isDebtOrRec ? '1' : '0';
+      const lbl = openEl.previousElementSibling;
+      if (lbl && lbl.classList.contains('field-label')) {
+        lbl.textContent = isDebtOrRec
+          ? (en ? 'Current Balance (Auto - Locked)' : 'Saldo Saat Ini (Otomatis - Dikunci)')
+          : (w ? (en ? 'Current Balance' : 'Saldo Saat Ini') : (en ? 'Opening Balance' : 'Saldo Awal'));
+      }
+    }
     if ($('btnDeleteWallet')) $('btnDeleteWallet').classList.toggle('hidden', !w);
     openSheet_('walletEditModal');
   }
 
   function openCategoryModal_(c) {
-    if (!guardUnlocked_('Edit kategori')) return;
-    if ($('catModalTitle')) $('catModalTitle').textContent = c ? 'Edit Kategori' : 'Tambah Kategori';
+    const en = getLang_() === 'en';
+    if (!guardUnlocked_(en ? 'Edit category' : 'Edit kategori')) return;
+    if ($('catModalTitle')) $('catModalTitle').textContent = c ? (en ? 'Edit Category' : 'Edit Kategori') : (en ? 'Add Category' : 'Tambah Kategori');
     if ($('cId')) $('cId').value = c ? catId_(c) : '';
     if ($('cName')) $('cName').value = c ? c.name : '';
     if ($('cType')) $('cType').value = c ? c.type : 'expense';
@@ -1037,11 +1084,9 @@
     if ($('btnRiwayatAdd')) $('btnRiwayatAdd').addEventListener('click', () => openTxModal_('expense'));
     document.querySelectorAll('[data-qa]').forEach(btn => btn.addEventListener('click', () => {
       const qa = btn.dataset.qa;
-      if (qa === 'annual') {
-        state.analitikMode = 'annual';
-        document.querySelectorAll('[data-an-mode]').forEach(b => b.classList.toggle('active', b.dataset.anMode === 'annual'));
-        $('analitikMonthlyWrap').classList.add('hidden'); $('analitikAnnualWrap').classList.remove('hidden');
-        switchPage_('analitik');
+      if (qa === 'calc') {
+        if ($('calcFloating')) $('calcFloating').classList.remove('hidden');
+        if ($('calcTitle')) $('calcTitle').textContent = getLang_() === 'en' ? 'Calculator' : 'Kalkulator';
       } else openTxModal_(qa);
     }));
 
@@ -1096,45 +1141,145 @@
     });
 
     if ($('btnExportCsv')) $('btnExportCsv').addEventListener('click', exportCsv_);
-    if ($('btnExportPrint')) $('btnExportPrint').addEventListener('click', () => window.print());
+    if ($('btnExportPrint')) $('btnExportPrint').addEventListener('click', () => {
+      const en = getLang_() === 'en';
+      const sum = getMonthSummary_();
+      const bStats = getBudgetStats_();
+      const bPct = bStats.totalBudget > 0 ? Math.round((bStats.totalSpent / bStats.totalBudget) * 100) : 0;
+      const period = `${monthLabel_(state.month, false)} ${state.year}`;
+      const printedAt = new Date().toLocaleString(en ? 'en-US' : 'id-ID');
+
+      const byCat = {};
+      getTransactions_().forEach(t => { if (t.type === 'expense') byCat[txCatId_(t) || 'other'] = (byCat[txCatId_(t) || 'other'] || 0) + num_(t.amount); });
+      const catItems = Object.keys(byCat).map(cid => {
+        const cat = findCategory_(cid);
+        return { name: cat ? cat.name : cid, bg: catBg_(cat), amount: byCat[cid] };
+      }).sort((a, b) => b.amount - a.amount);
+      const totCat = Math.max(1, catItems.reduce((s, x) => s + x.amount, 0));
+      const catBars = catItems.map(it => {
+        const p = Math.round((it.amount / totCat) * 100);
+        return `<div class="bar-row"><div class="bar-top"><span>${esc_(it.name)}</span><span>${esc_(fmtRp_(it.amount))} (${p}%)</span></div><div class="bar-track"><div class="bar-fill" style="width:${p}%;background:${esc_(it.bg)};"></div></div></div>`;
+      }).join('') || `<p class="muted">${en ? 'No expenses recorded.' : 'Belum ada pengeluaran.'}</p>`;
+
+      const wRows = getAccounts_().map(a => `<tr><td>${esc_(a.name)}</td><td class="muted">${esc_(a.group)}</td><td class="num"><strong>${esc_(fmtRp_(a.balance))}</strong></td></tr>`).join('');
+      const bRows = bStats.rows.map(r => `<tr><td>${esc_(r.name)}</td><td class="num">${esc_(fmtRp_(r.spent))}</td><td class="num">${esc_(fmtRp_(r.limit))}</td><td class="num ${r.over ? 'bad' : 'ok'}">${r.pct}%</td></tr>`).join('') || `<tr><td colspan="4" class="muted center">-</td></tr>`;
+      const txRows = getTransactions_().map(t => {
+        const cat = findCategory_(txCatId_(t)), fa = findAccount_(txFromId_(t)), ta = findAccount_(txToId_(t));
+        const cls = t.type === 'income' ? 'ok' : (t.type === 'transfer' ? 'info' : 'bad');
+        const sign = t.type === 'income' ? '+' : (t.type === 'transfer' ? '' : '-');
+        return `<tr><td>${esc_(normalizeDate_(t.date))}</td><td><span class="tag">${esc_(cat ? cat.name : t.type)}</span></td><td>${esc_(fa ? fa.name : '-')}${ta ? ' → ' + esc_(ta.name) : ''}</td><td>${esc_([txParty_(t), t.note].filter(Boolean).join(' · ') || '-')}</td><td class="num ${cls}"><strong>${sign}${esc_(fmtRp_(t.amount))}</strong></td></tr>`;
+      }).join('') || `<tr><td colspan="5" class="muted center">-</td></tr>`;
+
+      const win = window.open('', '_blank', 'width=960,height=740');
+      if (!win) { window.print(); return; }
+      win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"/><title>${en ? 'Financial Report' : 'Laporan Keuangan'} - ${esc_(period)}</title>
+      <style>
+        *{box-sizing:border-box} body{font-family:Inter,Arial,sans-serif;color:#0f172a;margin:0;padding:28px;font-size:11.5px;background:#fff}
+        .hdr{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #2563eb;padding-bottom:12px;margin-bottom:18px}
+        .hdr h1{margin:0;font-size:22px;letter-spacing:-.02em;color:#0f172a}.hdr .sub{font-size:12px;color:#475569;margin-top:3px}.hdr .meta{text-align:right;font-size:10.5px;color:#64748b}
+        .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px}
+        .kpi{border:1px solid #e2e8f0;border-radius:10px;padding:11px 12px;background:#f8fafc}.kpi span{display:block;font-size:9.5px;font-weight:700;text-transform:uppercase;color:#64748b;letter-spacing:.04em}.kpi strong{display:block;font-size:14.5px;margin-top:4px}
+        .two-col{display:grid;grid-template-columns:1.15fr 1fr;gap:16px;margin-bottom:18px}
+        .sec{border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;margin-bottom:16px;page-break-inside:avoid}
+        .sec h2{margin:0 0 10px;font-size:12.5px;text-transform:uppercase;letter-spacing:.04em;color:#1e293b;border-bottom:1px solid #e2e8f0;padding-bottom:6px}
+        .bar-row{margin-bottom:8px}.bar-top{display:flex;justify-content:space-between;font-size:11px;font-weight:600;margin-bottom:3px}.bar-track{height:7px;background:#e2e8f0;border-radius:999px;overflow:hidden}.bar-fill{height:100%;border-radius:999px}
+        table{width:100%;border-collapse:collapse}th,td{padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:left;vertical-align:top}th{font-size:9.5px;text-transform:uppercase;color:#64748b;background:#f8fafc;letter-spacing:.03em}
+        .num{text-align:right;white-space:nowrap}.center{text-align:center}.muted{color:#64748b}.ok{color:#059669}.bad{color:#dc2626}.info{color:#2563eb}
+        .tag{display:inline-block;padding:2px 7px;border-radius:999px;background:#f1f5f9;font-size:10px;font-weight:700}
+        .ftr{margin-top:16px;font-size:10px;color:#94a3b8;text-align:center;border-top:1px solid #e2e8f0;padding-top:8px}
+        @media print{body{padding:10px}.sec{break-inside:avoid}}
+      </style></head><body>
+        <div class="hdr"><div><h1>${en ? 'Finance Journal' : 'Jurnal Keuangan'}</h1><div class="sub">${en ? 'Monthly Financial Report' : 'Laporan Keuangan Bulanan'} · <strong>${esc_(period)}</strong></div></div><div class="meta">${en ? 'Generated' : 'Dicetak'}: ${esc_(printedAt)}<br/>${esc_((state.user && state.user.email) || '')}</div></div>
+        <div class="kpis">
+          <div class="kpi"><span>${en ? 'Income' : 'Pemasukan'}</span><strong class="ok">${esc_(fmtRp_(sum.income))}</strong></div>
+          <div class="kpi"><span>${en ? 'Expense' : 'Pengeluaran'}</span><strong class="bad">${esc_(fmtRp_(sum.expense))}</strong></div>
+          <div class="kpi"><span>${en ? 'Net Cashflow' : 'Arus Kas Bersih'}</span><strong class="${sum.net >= 0 ? 'ok' : 'bad'}">${esc_(fmtRp_(sum.net))}</strong></div>
+          <div class="kpi"><span>${en ? 'Budget Used' : 'Pemakaian Budget'}</span><strong>${bStats.totalBudget > 0 ? bPct + '%' : '-'}</strong></div>
+        </div>
+        <div class="two-col">
+          <div class="sec"><h2>${en ? 'Expense Breakdown' : 'Proporsi Pengeluaran'}</h2>${catBars}</div>
+          <div class="sec"><h2>${en ? 'Wallet Balances' : 'Saldo Dompet'}</h2><table><thead><tr><th>${en ? 'Wallet' : 'Dompet'}</th><th>${en ? 'Group' : 'Grup'}</th><th class="num">${en ? 'Balance' : 'Saldo'}</th></tr></thead><tbody>${wRows}</tbody></table></div>
+        </div>
+        <div class="sec"><h2>${en ? 'Budget vs Actual' : 'Realisasi vs Budget'}</h2><table><thead><tr><th>${en ? 'Category' : 'Kategori'}</th><th class="num">${en ? 'Spent' : 'Terpakai'}</th><th class="num">${en ? 'Budget' : 'Target'}</th><th class="num">%</th></tr></thead><tbody>${bRows}</tbody></table></div>
+        <div class="sec" style="page-break-inside:auto"><h2>${en ? 'Transaction Ledger' : 'Rincian Transaksi'}</h2><table><thead><tr><th>${en ? 'Date' : 'Tanggal'}</th><th>${en ? 'Category' : 'Kategori'}</th><th>${en ? 'Wallet' : 'Dompet'}</th><th>${en ? 'Note' : 'Keterangan'}</th><th class="num">${en ? 'Amount' : 'Nominal'}</th></tr></thead><tbody>${txRows}</tbody></table></div>
+        <div class="ftr">${en ? 'Generated from Finance Journal' : 'Dibuat otomatis dari Jurnal Keuangan'} · ${esc_(period)}</div>
+      </body></html>`);
+      win.document.close();
+      win.focus();
+      setTimeout(() => win.print(), 280);
+    });
     if ($('btnAddWallet')) $('btnAddWallet').addEventListener('click', () => openWalletModal_(null));
     if ($('btnAddWalletSetting')) $('btnAddWalletSetting').addEventListener('click', () => openWalletModal_(null));
     if ($('btnAddCategory')) $('btnAddCategory').addEventListener('click', () => openCategoryModal_(null));
 
     if ($('walletForm')) $('walletForm').addEventListener('submit', async e => {
-      e.preventDefault(); showLoading_('Menyimpan dompet...');
+      e.preventDefault();
+      const en = getLang_() === 'en';
+      const isEdit = !!$('wId').value;
+      const openEl = $('wOpening');
+      const isDebtLocked = openEl && openEl.dataset.lockedDebt === '1';
+      let nextOpening = num_(openEl ? openEl.value : 0);
+      if (isEdit) {
+        const origBal = num_(openEl.dataset.origBalance);
+        const origOpen = num_(openEl.dataset.origOpening);
+        nextOpening = isDebtLocked ? origOpen : Math.round(((nextOpening - origBal) + origOpen) * 100) / 100;
+      }
+      showLoading_(en ? 'Saving wallet...' : 'Menyimpan dompet...');
       try {
-        await callApi_('saveAccount', [{ accountId: $('wId').value || undefined, name: $('wName').value.trim(), group: $('wGroup').value, bgColor: $('wBgColor').value, fgColor: $('wFgColor').value, openingBalance: num_($('wOpening').value) }]);
-        closeSheet_('walletEditModal'); toast_('Dompet tersimpan', 'ok'); await loadBootstrap_(true);
+        await callApi_('saveAccount', [{
+          accountId: $('wId').value || undefined,
+          name: $('wName').value.trim(),
+          group: $('wGroup').value,
+          bgColor: $('wBgColor').value,
+          fgColor: $('wFgColor').value,
+          openingBalance: nextOpening
+        }]);
+        closeSheet_('walletEditModal');
+        toast_(en ? 'Wallet saved' : 'Dompet tersimpan', 'ok');
+        await loadBootstrap_(true);
       } catch (err) { toast_(err.message || String(err), 'error'); }
       finally { hideLoading_(); }
     });
     if ($('btnDeleteWallet')) $('btnDeleteWallet').addEventListener('click', () => {
       const id = $('wId').value; if (!id) return;
-      confirmAction_('Hapus Dompet?', 'Dompet akan dinonaktifkan/dihapus dari daftar aktif.', 'Hapus', async () => {
-        showLoading_('Menghapus dompet...');
-        try { await callApi_('deleteAccount', [id]); closeSheet_('walletEditModal'); toast_('Dompet dihapus', 'ok'); await loadBootstrap_(true); }
-        catch (err) { toast_(err.message || String(err), 'error'); }
-        finally { hideLoading_(); }
-      });
+      const en = getLang_() === 'en';
+      confirmAction_(
+        en ? 'Delete Wallet?' : 'Hapus Dompet?',
+        en ? 'This wallet will be deactivated from active lists.' : 'Dompet akan dinonaktifkan dari daftar aktif.',
+        en ? 'Delete' : 'Hapus',
+        async () => {
+          showLoading_(en ? 'Deleting wallet...' : 'Menghapus dompet...');
+          try { await callApi_('deleteAccount', [id]); closeSheet_('walletEditModal'); toast_(en ? 'Wallet deleted' : 'Dompet dihapus', 'ok'); await loadBootstrap_(true); }
+          catch (err) { toast_(err.message || String(err), 'error'); }
+          finally { hideLoading_(); }
+        }
+      );
     });
 
     if ($('categoryForm')) $('categoryForm').addEventListener('submit', async e => {
-      e.preventDefault(); showLoading_('Menyimpan kategori...');
+      e.preventDefault();
+      const en = getLang_() === 'en';
+      showLoading_(en ? 'Saving category...' : 'Menyimpan kategori...');
       try {
         await callApi_('saveCategory', [{ categoryId: $('cId').value || undefined, name: $('cName').value.trim(), type: $('cType').value, bgColor: $('cBgColor').value, fgColor: $('cFgColor').value }]);
-        closeSheet_('categoryEditModal'); toast_('Kategori tersimpan', 'ok'); await loadBootstrap_(true);
+        closeSheet_('categoryEditModal'); toast_(en ? 'Category saved' : 'Kategori tersimpan', 'ok'); await loadBootstrap_(true);
       } catch (err) { toast_(err.message || String(err), 'error'); }
       finally { hideLoading_(); }
     });
     if ($('btnDeleteCategory')) $('btnDeleteCategory').addEventListener('click', () => {
       const id = $('cId').value; if (!id) return;
-      confirmAction_('Hapus Kategori?', 'Kategori akan dinonaktifkan/dihapus dari daftar aktif.', 'Hapus', async () => {
-        showLoading_('Menghapus kategori...');
-        try { await callApi_('deleteCategory', [id]); closeSheet_('categoryEditModal'); toast_('Kategori dihapus', 'ok'); await loadBootstrap_(true); }
-        catch (err) { toast_(err.message || String(err), 'error'); }
-        finally { hideLoading_(); }
-      });
+      const en = getLang_() === 'en';
+      confirmAction_(
+        en ? 'Delete Category?' : 'Hapus Kategori?',
+        en ? 'This category will be deactivated from active lists.' : 'Kategori akan dinonaktifkan dari daftar aktif.',
+        en ? 'Delete' : 'Hapus',
+        async () => {
+          showLoading_(en ? 'Deleting category...' : 'Menghapus kategori...');
+          try { await callApi_('deleteCategory', [id]); closeSheet_('categoryEditModal'); toast_(en ? 'Category deleted' : 'Kategori dihapus', 'ok'); await loadBootstrap_(true); }
+          catch (err) { toast_(err.message || String(err), 'error'); }
+          finally { hideLoading_(); }
+        }
+      );
     });
 
     // Edit Profile (#12)
@@ -1676,5 +1821,246 @@
     observer.observe(document.body, { childList: true, subtree: true });
   });
 })();
+  /* ===== v1.0.0.2.007: HEX COLOR SYNC & FLOATING CALCULATOR LOGIC ===== */
+  (function () {
+    function bindHexPair(colorId, hexId) {
+      const c = $(colorId), h = $(hexId);
+      if (!c || !h) return;
+      c.addEventListener('input', () => { h.value = c.value.toUpperCase(); });
+      h.addEventListener('input', () => {
+        let v = h.value.trim();
+        if (v && v[0] !== '#') v = '#' + v;
+        if (/^#[0-9a-fA-F]{6}$/.test(v)) c.value = v;
+      });
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+      bindHexPair('wBgColor', 'wBgHex');
+      bindHexPair('wFgColor', 'wFgHex');
+      bindHexPair('cBgColor', 'cBgHex');
+      bindHexPair('cFgColor', 'cFgHex');
+    });
+    document.addEventListener('click', e => {
+      if (e.target.closest('[data-edit-wallet]') || e.target.closest('#btnAddWallet') || e.target.closest('#btnAddWalletSetting')) {
+        setTimeout(() => {
+          if ($('wBgHex') && $('wBgColor')) $('wBgHex').value = $('wBgColor').value.toUpperCase();
+          if ($('wFgHex') && $('wFgColor')) $('wFgHex').value = $('wFgColor').value.toUpperCase();
+        }, 20);
+      }
+      if (e.target.closest('[data-edit-cat]') || e.target.closest('#btnAddCategory')) {
+        setTimeout(() => {
+          if ($('cBgHex') && $('cBgColor')) $('cBgHex').value = $('cBgColor').value.toUpperCase();
+          if ($('cFgHex') && $('cFgColor')) $('cFgHex').value = $('cFgColor').value.toUpperCase();
+        }, 20);
+      }
+    });
+
+
+    // Custom In-App Color Picker (replaces Android native dark dialog)
+    const CP_SWATCHES = ['#2563eb','#059669','#dc2626','#d97706','#7c3aed','#db2777','#0891b2','#4f46e5','#65a30d','#ea580c','#0f172a','#ffffff'];
+    let cpTargetColorId = '', cpTargetHexId = '';
+    function hexToHsv_(hex) {
+      let c = String(hex || '#2563eb').replace('#', '');
+      if (c.length === 3) c = c.split('').map(x => x + x).join('');
+      const r = parseInt(c.slice(0, 2), 16) / 255 || 0;
+      const g = parseInt(c.slice(2, 4), 16) / 255 || 0;
+      const b = parseInt(c.slice(4, 6), 16) / 255 || 0;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+      let h = 0;
+      if (d) {
+        if (max === r) h = ((g - b) / d) % 6;
+        else if (max === g) h = (b - r) / d + 2;
+        else h = (r - g) / d + 4;
+        h = Math.round(h * 60);
+        if (h < 0) h += 360;
+      }
+      return { h, s: Math.round((max === 0 ? 0 : d / max) * 100), v: Math.round(max * 100) };
+    }
+    function hsvToHex_(h, s, v) {
+      s /= 100; v /= 100;
+      const f = n => {
+        const k = (n + h / 60) % 6;
+        return v - v * s * Math.max(0, Math.min(k, 4 - k, 1));
+      };
+      const toHex = x => Math.round(x * 255).toString(16).padStart(2, '0');
+      return '#' + toHex(f(5)) + toHex(f(3)) + toHex(f(1));
+    }
+    function updateCpUi_(fromHex) {
+      const h = Number($('cpHue').value), s = Number($('cpSat').value), v = Number($('cpVal').value);
+      const hex = (fromHex && /^#[0-9a-fA-F]{6}$/.test(fromHex)) ? fromHex.toLowerCase() : hsvToHex_(h, s, v);
+      if ($('cpPreview')) $('cpPreview').style.background = hex;
+      if ($('cpHexInput') && !fromHex) $('cpHexInput').value = hex.toUpperCase();
+      if ($('cpSat')) $('cpSat').style.background = `linear-gradient(to right, ${hsvToHex_(h, 0, v)}, ${hsvToHex_(h, 100, v)})`;
+      if ($('cpVal')) $('cpVal').style.background = `linear-gradient(to right, #000000, ${hsvToHex_(h, s, 100)})`;
+    }
+    function openColorPicker_(colorId, hexId) {
+      const en = getLang_() === 'en';
+      cpTargetColorId = colorId; cpTargetHexId = hexId;
+      const cur = ($(colorId) && $(colorId).value) || '#2563eb';
+      const hsv = hexToHsv_(cur);
+      if ($('cpTitle')) $('cpTitle').textContent = en ? 'Choose Color' : 'Pilih Warna';
+      if ($('cpHueLabel')) $('cpHueLabel').textContent = en ? 'Hue' : 'Rona (Hue)';
+      if ($('cpSatLabel')) $('cpSatLabel').textContent = en ? 'Saturation' : 'Saturasi';
+      if ($('cpValLabel')) $('cpValLabel').textContent = en ? 'Brightness' : 'Kecerahan';
+      if ($('cpCancelBtn')) $('cpCancelBtn').textContent = en ? 'Cancel' : 'Batal';
+      if ($('cpApplyBtn')) $('cpApplyBtn').textContent = en ? 'Apply' : 'Terapkan';
+      if ($('cpHue')) $('cpHue').value = hsv.h;
+      if ($('cpSat')) $('cpSat').value = hsv.s;
+      if ($('cpVal')) $('cpVal').value = hsv.v;
+      if ($('cpHexInput')) $('cpHexInput').value = cur.toUpperCase();
+      if ($('cpSwatches')) $('cpSwatches').innerHTML = CP_SWATCHES.map(c => `<button type="button" class="cp-swatch" data-cp-hex="${c}" style="background:${c};"></button>`).join('');
+      updateCpUi_();
+      openSheet_('colorPickerModal');
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+      [['wBgColor','wBgHex'],['wFgColor','wFgHex'],['cBgColor','cBgHex'],['cFgColor','cFgHex']].forEach(([cid, hid]) => {
+        const el = $(cid);
+        if (el) el.addEventListener('click', e => { e.preventDefault(); openColorPicker_(cid, hid); });
+      });
+      ['cpHue','cpSat','cpVal'].forEach(id => {
+        const el = $(id);
+        if (el) el.addEventListener('input', () => updateCpUi_());
+      });
+      if ($('cpHexInput')) $('cpHexInput').addEventListener('input', e => {
+        let v = e.target.value.trim();
+        if (v && v[0] !== '#') v = '#' + v;
+        if (/^#[0-9a-fA-F]{6}$/.test(v)) {
+          const hsv = hexToHsv_(v);
+          $('cpHue').value = hsv.h; $('cpSat').value = hsv.s; $('cpVal').value = hsv.v;
+          updateCpUi_(v);
+        }
+      });
+      if ($('cpSwatches')) $('cpSwatches').addEventListener('click', e => {
+        const sw = e.target.closest('[data-cp-hex]');
+        if (!sw) return;
+        const v = sw.dataset.cpHex;
+        const hsv = hexToHsv_(v);
+        $('cpHue').value = hsv.h; $('cpSat').value = hsv.s; $('cpVal').value = hsv.v;
+        $('cpHexInput').value = v.toUpperCase();
+        updateCpUi_(v);
+      });
+      if ($('cpApplyBtn')) $('cpApplyBtn').addEventListener('click', () => {
+        const hex = hsvToHex_(Number($('cpHue').value), Number($('cpSat').value), Number($('cpVal').value));
+        if ($(cpTargetColorId)) $(cpTargetColorId).value = hex;
+        if ($(cpTargetHexId)) $(cpTargetHexId).value = hex.toUpperCase();
+        closeSheet_('colorPickerModal');
+      });
+    });
+
+    // Floating Calculator
+    let calcExpr = '';
+    function updateCalcLabel() {
+      const lbl = $('qaCalcLabel');
+      if (lbl) lbl.textContent = getLang_() === 'en' ? 'Calculator' : 'Kalkulator';
+      const ttl = $('calcTitle');
+      if (ttl) ttl.textContent = getLang_() === 'en' ? 'Calculator' : 'Kalkulator';
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+      updateCalcLabel();
+      const closeBtn = $('btnCloseCalc');
+      if (closeBtn) closeBtn.addEventListener('click', () => $('calcFloating').classList.add('hidden'));
+
+      document.querySelectorAll('[data-calc]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const k = btn.dataset.calc;
+          if (k === 'C') calcExpr = '';
+          else if (k === 'DEL') calcExpr = calcExpr.slice(0, -1);
+          else if (k === '%') calcExpr += '/100';
+          else if (k === '=') {
+            try {
+              const safe = calcExpr.replace(/[^0-9+\-*/().]/g, '');
+              const val = Function('"use strict";return (' + (safe || '0') + ')')();
+              calcExpr = Number.isFinite(val) ? String(Math.round(val * 10000) / 10000) : '0';
+            } catch (e) { calcExpr = ''; }
+          } else calcExpr += k;
+
+          if ($('calcExpr')) $('calcExpr').textContent = calcExpr;
+          if ($('calcResult')) {
+            try {
+              const safe = calcExpr.replace(/[^0-9+\-*/().]/g, '');
+              const preview = safe ? Function('"use strict";return (' + safe + ')')() : 0;
+              $('calcResult').textContent = Number.isFinite(preview) ? preview.toLocaleString('id-ID', { maximumFractionDigits: 4 }) : '0';
+            } catch (e) { $('calcResult').textContent = calcExpr || '0'; }
+          }
+        });
+      });
+
+      // Drag support (mouse + touch)
+      const box = $('calcFloating'), bar = $('calcDragBar');
+      if (box && bar) {
+        let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
+        const start = (cx, cy) => {
+          const r = box.getBoundingClientRect();
+          dragging = true; sx = cx; sy = cy; ox = r.left; oy = r.top;
+          box.style.right = 'auto';
+          box.style.left = ox + 'px';
+          box.style.top = oy + 'px';
+        };
+        const move = (cx, cy) => {
+          if (!dragging) return;
+          box.style.left = Math.max(4, Math.min(window.innerWidth - 80, ox + cx - sx)) + 'px';
+          box.style.top = Math.max(4, Math.min(window.innerHeight - 60, oy + cy - sy)) + 'px';
+        };
+        const end = () => { dragging = false; };
+        bar.addEventListener('mousedown', e => start(e.clientX, e.clientY));
+        window.addEventListener('mousemove', e => move(e.clientX, e.clientY));
+        window.addEventListener('mouseup', end);
+        bar.addEventListener('touchstart', e => { const t = e.touches[0]; start(t.clientX, t.clientY); }, { passive: true });
+        window.addEventListener('touchmove', e => { if (!dragging) return; const t = e.touches[0]; move(t.clientX, t.clientY); }, { passive: true });
+        window.addEventListener('touchend', end);
+      }
+    });
+  })();
+
+  // Compact Floating Party Autocomplete (muncul saat >= 2 huruf)
+  (function initPartySuggest_() {
+    const input = $('txParty');
+    const box = $('partySuggestBox');
+    if (!input || !box) return;
+
+    function getPartyList_() {
+      const src = (state.data && Array.isArray(state.data.knownParties)) ? state.data.knownParties : [];
+      const seen = new Set();
+      return src.filter(p => {
+        const k = String(p || '').trim().toLowerCase();
+        if (!k || seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      });
+    }
+
+    function renderSuggest_() {
+      const q = input.value.trim().toLowerCase();
+      if (q.length < 2) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      const matches = getPartyList_()
+        .filter(p => p.toLowerCase().includes(q) && p.toLowerCase() !== q)
+        .slice(0, 6);
+
+      if (!matches.length) {
+        box.classList.add('hidden');
+        box.innerHTML = '';
+        return;
+      }
+      box.innerHTML = matches.map(p =>
+        `<button type="button" class="party-chip" data-party="${esc_(p)}">${esc_(p)}</button>`
+      ).join('');
+      box.classList.remove('hidden');
+    }
+
+    input.addEventListener('input', renderSuggest_);
+    input.addEventListener('focus', renderSuggest_);
+    input.addEventListener('blur', () => setTimeout(() => box.classList.add('hidden'), 150));
+
+    box.addEventListener('mousedown', e => {
+      const btn = e.target.closest('.party-chip');
+      if (!btn) return;
+      e.preventDefault();
+      input.value = btn.dataset.party || '';
+      box.classList.add('hidden');
+    });
+  })();
 })();
 </script>

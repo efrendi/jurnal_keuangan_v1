@@ -42,7 +42,8 @@ function journalApi(method, args, sessionToken) {
 
   const authRoutes = {
     getBootstrapData: (month) => getBootstrapData_(actor, month),
-    createTransaction: (payload) => createTransaction_(actor, payload),
+    getBootstrapData: (a, b) => getBootstrapData_(actor, b !== undefined ? b : a),
+        createTransaction: (payload) => createTransaction_(actor, payload),
     updateTransaction: (txId, payload) => updateTransaction_(actor, txId, payload),
     saveAccount: (payload) => saveAccount_(actor, payload),
     saveCategory: (payload) => saveCategory_(actor, payload),

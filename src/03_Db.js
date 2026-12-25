@@ -221,11 +221,21 @@ function getBootstrapData_(actor, month) {
 
   // Compute ending balances up to targetMonth
   const balances = {};
-  accounts.forEach(a => { balances[a.accountId] = a.openingBalance; });
+  const currentBalances = {};
+  accounts.forEach(a => {
+    balances[a.accountId] = a.openingBalance;
+    currentBalances[a.accountId] = a.openingBalance;
+  });
   let monthIncome = 0;
   let monthExpense = 0;
 
   visibleTx.forEach(t => {
+    if (t.toAccountId && Object.prototype.hasOwnProperty.call(currentBalances, t.toAccountId)) {
+      currentBalances[t.toAccountId] += t.amount;
+    }
+    if (t.fromAccountId && Object.prototype.hasOwnProperty.call(currentBalances, t.fromAccountId)) {
+      currentBalances[t.fromAccountId] -= t.amount;
+    }
     if (t.month <= targetMonth) {
       if (t.toAccountId && Object.prototype.hasOwnProperty.call(balances, t.toAccountId)) {
         balances[t.toAccountId] += t.amount;
@@ -239,6 +249,13 @@ function getBootstrapData_(actor, month) {
       if (t.type === 'expense') monthExpense += t.amount;
     }
   });
+
+  const currentAvailableBalance = Math.round(
+    accounts
+      .filter(a => a.group !== 'debt' && a.group !== 'receivable')
+      .reduce((s, a) => s + (currentBalances[a.accountId] || 0), 0) * 100
+  ) / 100;
+
 
   const canSeeTx = actor.role === 'admin' || actor.permissions.tx_view;
   const monthTx = canSeeTx
@@ -256,8 +273,26 @@ function getBootstrapData_(actor, month) {
     summary: {
       monthIncome: Math.round(monthIncome * 100) / 100,
       monthExpense: Math.round(monthExpense * 100) / 100,
-      netCashflow: Math.round((monthIncome - monthExpense) * 100) / 100
+      netCashflow: Math.round((monthIncome - monthExpense) * 100) / 100,
+      currentAvailableBalance
     },
+    knownParties: (() => {
+      const seen = new Map();
+      const addP = (raw) => {
+        const clean = String(raw || '').trim()
+          .replace(/\s*[-–—]\s*(bayar|lunas|cicil|cicilan|pelunasan|tambah|tambahan|hutang|piutang|pay|paid|repay|repayment)\b.*$/i, '')
+          .replace(/\s+/g, ' ').trim();
+        if (!clean || clean === '(Tanpa Pihak)') return;
+        const k = clean.toLowerCase();
+        if (!seen.has(k)) seen.set(k, clean);
+      };
+      const opSh = ss.getSheetByName(TABS.DEBT_OPENING);
+      if (opSh && opSh.getLastRow() >= 2) {
+        opSh.getRange(2, 1, opSh.getLastRow() - 1, 1).getValues().forEach(r => addP(r[0]));
+      }
+      visibleTx.forEach(t => addP(t.partyName));
+      return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+    })(),
     transactions: monthTx
   };
 }
@@ -474,9 +509,16 @@ function getDebtLedger_(actor) {
 
   const recMap = new Map();
   const debtMap = new Map();
+  const normalizeParty_ = (raw) => {
+    let s = String(raw || '').trim();
+    if (!s) return '(Tanpa Pihak)';
+    s = s.replace(/\s*[-–—]\s*(bayar|lunas|cicil|cicilan|pelunasan|tambah|tambahan|hutang|piutang|pay|paid|repay|repayment)\b.*$/i, '').trim();
+    return s.replace(/\s+/g, ' ') || '(Tanpa Pihak)';
+  };
   const ensure = (map, party) => {
-    const key = String(party || '').trim() || '(Tanpa Pihak)';
-    if (!map.has(key)) map.set(key, { party: key, opening: 0, added: 0, repaid: 0, balance: 0 });
+    const display = normalizeParty_(party);
+    const key = display.toLowerCase();
+    if (!map.has(key)) map.set(key, { party: display, opening: 0, added: 0, repaid: 0, balance: 0 });
     return map.get(key);
   };
 

@@ -14,10 +14,10 @@
   <div id="authScreen" class="auth-wrap">
     <div class="auth-card">
       <div class="brand-row">
-        <span class="brand-dot"></span>
-        <h1><?= appName ?></h1>
+        <span class="header-icon" aria-hidden="true"><svg viewBox="0 0 512 512" fill="none"><rect x="88" y="252" width="88" height="136" rx="26" fill="#34a853"/><rect x="212" y="168" width="88" height="220" rx="26" fill="#fbbc05"/><rect x="336" y="84" width="88" height="304" rx="26" fill="#4285f4"/><rect x="60" y="388" width="392" height="40" rx="20" fill="#ea4335"/></svg></span>
+        <h1 id="authAppTitle"><?= appName ?></h1>
       </div>
-      <p class="ver-sub" style="margin:-6px 0 10px 21px;" id="authVersionBadge"><?= appVersion ?></p>
+      <p class="ver-sub" style="margin:-8px 0 12px 44px;" id="authVersionBadge"><?= appVersion ?></p>
       <p class="muted" data-i18n="auth_subtitle">Masuk dengan email terdaftar untuk mengakses buku keuangan.</p>
 
       <div id="authStepEmail">
@@ -30,16 +30,32 @@
         <p class="muted small" id="otpSentHint"></p>
         <label class="field-label" for="authOtpInput" data-i18n="otp_code">Kode Verifikasi (6 Digit)</label>
         <input id="authOtpInput" type="text" inputmode="numeric" maxlength="6" class="input otp-input" placeholder="000000" />
-        <button id="btnVerifyOtp" type="button" class="btn btn-primary full" data-i18n="verify_otp">Verifikasi &amp; Masuk</button>
-        <button id="btnBackEmail" type="button" class="btn btn-ghost full" data-i18n="change_email">Ganti Email</button>
+        <div class="otp-btn-row">
+          <button id="btnBackEmail" type="button" class="btn btn-ghost" data-i18n="change_email">Ganti Email</button>
+          <button id="btnVerifyOtp" type="button" class="btn btn-primary" data-i18n="verify_otp">Verifikasi &amp; Masuk</button>
+        </div>
       </div>
 
       <div id="authError" class="alert alert-error hidden"></div>
 
       <div class="auth-footer">
         <button id="btnAuthTone" type="button" class="btn btn-ghost small"><span class="tone-dot-mini"></span><span id="authToneLabel">Blue</span></button>
-        <button id="btnAuthLang" type="button" class="btn btn-ghost small">ID / EN</button>
-        <button id="btnAuthTheme" type="button" class="btn btn-ghost small" data-i18n="toggle_theme">Tema</button>
+        <div class="auth-toggles">
+          <button id="btnAuthLang" type="button" class="pill-switch" aria-label="Toggle Language">
+            <span class="pill-opt" data-pill="id">ID</span>
+            <span class="pill-opt" data-pill="en">EN</span>
+            <span class="pill-thumb"></span>
+          </button>
+          <button id="btnAuthTheme" type="button" class="pill-switch pill-switch-theme" aria-label="Toggle Theme">
+            <span class="pill-opt" data-pill="light" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+            </span>
+            <span class="pill-opt" data-pill="dark" aria-hidden="true">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+            </span>
+            <span class="pill-thumb"></span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -126,7 +142,7 @@
           <button type="button" class="qa-btn qa-expense" data-qa="expense"><span class="qa-icon">↗</span><span data-i18n="qa_expense">Keluar</span></button>
           <button type="button" class="qa-btn qa-income" data-qa="income"><span class="qa-icon">↙</span><span data-i18n="qa_income">Masuk</span></button>
           <button type="button" class="qa-btn qa-transfer" data-qa="transfer"><span class="qa-icon">⇄</span><span data-i18n="qa_transfer">Mutasi</span></button>
-          <button type="button" class="qa-btn qa-annual" data-qa="annual"><span class="qa-icon">▤</span><span data-i18n="qa_annual">Tahunan</span></button>
+          <button type="button" class="qa-btn qa-annual" data-qa="calc"><span class="qa-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="8" y2="10"/><line x1="12" y1="10" x2="12" y2="10"/><line x1="16" y1="10" x2="16" y2="10"/><line x1="8" y1="14" x2="8" y2="14"/><line x1="12" y1="14" x2="12" y2="14"/><line x1="16" y1="14" x2="16" y2="14"/><line x1="8" y1="18" x2="12" y2="18"/><line x1="16" y1="18" x2="16" y2="18"/></svg></span><span id="qaCalcLabel">Kalkulator</span></button>
         </div>
 
         <!-- Home Recent Transactions (Today default / This Month toggle, max 10 scrollable) -->
@@ -506,8 +522,12 @@
             <span class="small muted" id="pickToMeta">▾</span>
           </button>
         </div>
-
+        
         <label class="field-label" for="txParty" data-i18n="party_optional">Pihak (opsional)</label>
+        <div class="party-field-wrap">
+          <div id="partySuggestBox" class="party-suggest hidden" role="listbox"></div>
+          <input id="txParty" type="text" class="input" placeholder="Nama orang / toko" autocomplete="off" />
+        </div>
         <input id="txParty" type="text" class="input" placeholder="Nama orang / toko" />
 
         <label class="field-label" for="txNote" data-i18n="note">Catatan / Keterangan</label>
@@ -574,8 +594,20 @@
           <option value="debt">Hutang</option>
         </select>
         <div class="sheet-grid-2">
-          <div><label class="field-label">Warna Latar</label><input id="wBgColor" type="color" class="input color-input" value="#2563eb" /></div>
-          <div><label class="field-label">Warna Teks</label><input id="wFgColor" type="color" class="input color-input" value="#ffffff" /></div>
+          <div>
+            <label class="field-label">Warna Latar</label>
+            <div class="color-hex-row">
+              <input id="wBgColor" type="color" class="color-swatch-inp" value="#2563eb" />
+              <input id="wBgHex" type="text" class="input color-hex-inp" maxlength="7" value="#2563eb" placeholder="#2563EB" />
+            </div>
+          </div>
+          <div>
+            <label class="field-label">Warna Teks</label>
+            <div class="color-hex-row">
+              <input id="wFgColor" type="color" class="color-swatch-inp" value="#ffffff" />
+              <input id="wFgHex" type="text" class="input color-hex-inp" maxlength="7" value="#ffffff" placeholder="#FFFFFF" />
+            </div>
+          </div>
         </div>
         <label class="field-label">Saldo Awal</label>
         <input id="wOpening" type="number" step="0.01" class="input" value="0" />
@@ -602,8 +634,20 @@
           <option value="income">Pemasukan</option>
         </select>
         <div class="sheet-grid-2">
-          <div><label class="field-label">Warna Latar</label><input id="cBgColor" type="color" class="input color-input" value="#059669" /></div>
-          <div><label class="field-label">Warna Teks</label><input id="cFgColor" type="color" class="input color-input" value="#ffffff" /></div>
+          <div>
+            <label class="field-label">Warna Latar</label>
+            <div class="color-hex-row">
+              <input id="cBgColor" type="color" class="color-swatch-inp" value="#059669" />
+              <input id="cBgHex" type="text" class="input color-hex-inp" maxlength="7" value="#059669" placeholder="#059669" />
+            </div>
+          </div>
+          <div>
+            <label class="field-label">Warna Teks</label>
+            <div class="color-hex-row">
+              <input id="cFgColor" type="color" class="color-swatch-inp" value="#ffffff" />
+              <input id="cFgHex" type="text" class="input color-hex-inp" maxlength="7" value="#ffffff" placeholder="#FFFFFF" />
+            </div>
+          </div>
         </div>
         <div class="sheet-foot">
           <button type="button" class="btn btn-danger-soft hidden" id="btnDeleteCategory">Hapus</button>
@@ -728,6 +772,67 @@
       <div class="cal-grid-days" id="calDaysGrid"></div>
     </div>
   </div>
+  <!-- ==================== CUSTOM IN-APP COLOR PICKER ==================== -->
+  <div id="colorPickerModal" class="sheet-backdrop hidden" aria-hidden="true">
+    <div class="sheet compact" role="dialog" aria-modal="true">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h3 id="cpTitle">Pilih Warna</h3>
+        <button type="button" class="icon-btn" data-close-sheet="colorPickerModal">✕</button>
+      </div>
+      <div class="sheet-body">
+        <div class="cp-preview-row">
+          <div id="cpPreview" class="cp-preview"></div>
+          <input id="cpHexInput" type="text" class="input color-hex-inp" maxlength="7" placeholder="#2563EB" />
+        </div>
+        <div id="cpSwatches" class="cp-swatches"></div>
+        <label class="field-label" id="cpHueLabel">Rona (Hue)</label>
+        <input id="cpHue" type="range" min="0" max="360" class="cp-slider cp-hue" />
+        <label class="field-label" id="cpSatLabel">Saturasi</label>
+        <input id="cpSat" type="range" min="0" max="100" class="cp-slider" />
+        <label class="field-label" id="cpValLabel">Kecerahan</label>
+        <input id="cpVal" type="range" min="0" max="100" class="cp-slider" />
+        <div class="sheet-foot">
+          <button type="button" class="btn btn-ghost" data-close-sheet="colorPickerModal" id="cpCancelBtn">Batal</button>
+          <button type="button" class="btn btn-primary" id="cpApplyBtn">Terapkan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== FLOATING RESIZABLE CALCULATOR ==================== -->
+  <div id="calcFloating" class="calc-float hidden" role="dialog" aria-label="Calculator">
+    <div id="calcDragBar" class="calc-head">
+      <strong id="calcTitle">Kalkulator</strong>
+      <button id="btnCloseCalc" type="button" class="icon-btn" style="width:28px;height:28px;font-size:13px;">✕</button>
+    </div>
+    <div class="calc-display">
+      <div id="calcExpr" class="calc-expr muted"></div>
+      <div id="calcResult" class="calc-res">0</div>
+    </div>
+    <div class="calc-grid">
+      <button type="button" class="calc-btn op" data-calc="C">C</button>
+      <button type="button" class="calc-btn op" data-calc="DEL">⌫</button>
+      <button type="button" class="calc-btn op" data-calc="%">%</button>
+      <button type="button" class="calc-btn op" data-calc="/">÷</button>
+      <button type="button" class="calc-btn" data-calc="7">7</button>
+      <button type="button" class="calc-btn" data-calc="8">8</button>
+      <button type="button" class="calc-btn" data-calc="9">9</button>
+      <button type="button" class="calc-btn op" data-calc="*">×</button>
+      <button type="button" class="calc-btn" data-calc="4">4</button>
+      <button type="button" class="calc-btn" data-calc="5">5</button>
+      <button type="button" class="calc-btn" data-calc="6">6</button>
+      <button type="button" class="calc-btn op" data-calc="-">−</button>
+      <button type="button" class="calc-btn" data-calc="1">1</button>
+      <button type="button" class="calc-btn" data-calc="2">2</button>
+      <button type="button" class="calc-btn" data-calc="3">3</button>
+      <button type="button" class="calc-btn op" data-calc="+">+</button>
+      <button type="button" class="calc-btn span-2" data-calc="0">0</button>
+      <button type="button" class="calc-btn" data-calc=".">.</button>
+      <button type="button" class="calc-btn eq" data-calc="=">=</button>
+    </div>
+  </div>
+
   <div id="loadingOverlay" class="loading-backdrop hidden" aria-hidden="true">
     <div class="loading-card">
       <div class="spinner-ring"></div>

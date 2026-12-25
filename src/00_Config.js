@@ -1,12 +1,12 @@
 /**
  * 00_Config.gs
- * Single source of truth for version, schema, and permission definitions.
+ * Single source of truth 'for version, schema, and permission definitions.
  * Bump only the last 3 digits on minor revisions/deployments (e.g. v1.0.0.0.001).
  */
 
 const APP_META = Object.freeze({
   name: 'Jurnal Keuangan',
-  version: 'v1.0.0.2.005',
+  version: 'v1.0.0.2.011',
   schemaVersion: '1.0.0',
   locale: 'en_US',
   timeZone: 'Asia/Jakarta',
